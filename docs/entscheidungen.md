@@ -43,7 +43,8 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Sicherungskopie „Name (Sicherung Datum Uhrzeit).pdf“ im selben Ordner, einmal je geöffneter Datei: beim ersten Speichern, weil nur da das Original ersetzt wird. Blattwerk löscht Sicherungen nie.
 - Hat ein anderes Programm die Datei inzwischen geändert, überschreibt Blattwerk sie nicht.
 - Inhalte gelöschter Seiten (Text, Formularwerte, Lesezeichen, Textbeschreibungen) stehen nicht mehr in der gespeicherten Datei. In der Sicherungskopie stehen sie weiter.
-- Kennwortschutz bleibt beim Speichern erhalten. Hat der Ersteller Änderungen ausgeschlossen, ändert Blattwerk die Datei nicht.
+- Kennwortschutz bleibt beim Speichern erhalten. Wurde die Datei mit dem Besitzerkennwort geöffnet, ist das andere Kennwort unbekannt und gilt danach nicht mehr; Blattwerk warnt vorher. Hat der Ersteller Änderungen ausgeschlossen, ändert Blattwerk die Datei nicht.
+- Beim Einfügen bekommen gleichnamige Formularfelder eine Nummer, und Links der eingefügten Datei zeigen direkt auf ihre Seite statt auf einen Namen. Sonst würden Felder verschmelzen und Links ins falsche Dokument führen.
 - Beim Löschen von Seiten fällt die Vorlesestruktur (Tags für Vorleseprogramme) der ganzen Datei weg, weil sie Texte gelöschter Seiten enthält. Beim Umordnen entfallen eigene Seitennummern (`/PageLabels`).
 
 ## Bekannte Hürden auf dem Ziel-PC

@@ -55,7 +55,7 @@ class Reiter(QSplitter):
 
         super().__init__(Qt.Orientation.Horizontal)
         self.pfad = pfad
-        self.stand = stand(pfad)
+        self.stand = quelle.stand
         self.quelle = quelle
         self.dokument = dokument
         self.bearbeitung = Bearbeitung(quelle, dokument.pageCount())
@@ -309,6 +309,12 @@ class Hauptfenster(QMainWindow):
                            "Nach einer Änderung ist die Signatur in der gespeicherten Datei "
                            "ungültig.", "Trotzdem ändern")
 
+    def frage_besitzerkennwort(self, name):
+        return self._frage("Kennwortschutz", f"„{name}“ hat zwei Kennwörter, und du hast das "
+                           "des Besitzers eingegeben.",
+                           "Nach dem Speichern öffnet nur noch dieses Kennwort die Datei. Wer "
+                           "bisher das andere benutzt, ist ausgesperrt.", "Trotzdem ändern")
+
     def frage_schutz_entfaellt(self, name):
         return self._frage("Kennwortschutz", f"„{name}“ ist geschützt.",
                            "Die eingefügten Seiten wären in dieser PDF ohne diesen Schutz "
@@ -351,7 +357,7 @@ class Hauptfenster(QMainWindow):
     def _darf_aendern(self, reiter):
         """Prüft vor der ersten Änderung Einschränkungen und Signatur."""
         from blattwerk.bearbeiten import (BearbeitungsFehler, darf_bearbeitet_werden,
-                                          ist_signiert)
+                                          ist_signiert, sperrt_andere_aus)
 
         if reiter.freigegeben:
             return True
@@ -361,6 +367,8 @@ class Hauptfenster(QMainWindow):
                 self.melde(f"Der Ersteller von „{name}“ hat Änderungen ausgeschlossen.")
                 return False
             if ist_signiert(reiter.quelle) and not self.frage_signatur(name):
+                return False
+            if sperrt_andere_aus(reiter.quelle) and not self.frage_besitzerkennwort(name):
                 return False
         except BearbeitungsFehler as fehler:
             self.melde(str(fehler))

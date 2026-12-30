@@ -64,6 +64,10 @@ class TestFenster(Hauptfenster):
         self.fragen.append("signatur")
         return self.ja
 
+    def frage_besitzerkennwort(self, name):
+        self.fragen.append("besitzer")
+        return self.ja
+
     def frage_schutz_entfaellt(self, name):
         self.fragen.append("schutz")
         return self.ja

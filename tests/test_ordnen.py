@@ -7,6 +7,7 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from pypdf import PdfReader, PdfWriter
 
 import pdfs
 from blattwerk import speichern
@@ -185,7 +186,6 @@ def test_gesperrte_datei_wird_nicht_geaendert(fenster, datei):
 
 
 def test_formular_bleibt_nach_dem_ordnen_sichtbar_und_echt(fenster, datei):
-    from pypdf import PdfReader
     pfad = datei("f.pdf", pdfs.formular())
     fenster.oeffne(pfad)
     fenster.quellpfade = [datei("t.pdf", pdfs.text(1))]
@@ -275,3 +275,31 @@ def test_datei_ueber_der_vorschau_ablegen_oeffnet_sie(fenster, brief, text_pdf, 
         assert ereignis.isAccepted() and ereignis.dropAction() == Qt.DropAction.CopyAction
     warte(lambda: fenster.aktuell().pfad == text_pdf)
     assert fenster.reiter.count() == 2
+
+
+@pytest.mark.parametrize("verfahren", ["RC4-128", "AES-128", "AES-256"])
+@pytest.mark.parametrize("nutzer, eingabe, fragen", [
+    ("nutzer", "chef", ["besitzer"]), ("nutzer", "nutzer", []), ("chef", "chef", [])])
+def test_besitzerkennwort_warnt(fenster, datei, verfahren, nutzer, eingabe, fragen):
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(pdfs.text(2))))
+    w.encrypt(nutzer, "chef", algorithm=verfahren)
+    a = io.BytesIO()
+    w.write(a)
+    fenster.kennwoerter = [eingabe]
+    fenster.oeffne(datei("k.pdf", a.getvalue()))
+    fenster.ja = False
+    fenster.drehe(90)
+    assert fenster.fragen == fragen and fenster.aktuell().geaendert() == (not fragen)
+
+
+def test_aenderung_waehrend_des_ladens_faellt_auf(fenster, datei, monkeypatch):
+    from blattwerk import dokument
+    pfad, echt = datei("f.pdf", pdfs.formular()), dokument._mit_sichtbaren_formularfeldern
+
+    def langsam(*angaben):
+        pfad.write_bytes(pdfs.text(2))
+        return echt(*angaben)
+    monkeypatch.setattr(dokument, "_mit_sichtbaren_formularfeldern", langsam)
+    fenster.oeffne(pfad)
+    fenster.drehe(90)
+    assert not fenster.speichere() and "anderen Programm" in fenster.meldungen[0]

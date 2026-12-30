@@ -5,12 +5,14 @@ PDF, für die Anzeige ebenso wie zum Speichern. Die geöffneten Dateien bleiben 
 """
 
 import io
+import re
 import secrets
 from typing import NamedTuple
 
-from pypdf import PasswordType, PdfReader, PdfWriter
+from pypdf import PageObject, PasswordType, PdfReader, PdfWriter
 from pypdf.constants import UserAccessPermissions
-from pypdf.generic import (ArrayObject, DictionaryObject, NameObject, NullObject, NumberObject)
+from pypdf.generic import (ArrayObject, DictionaryObject, NameObject, NullObject, NumberObject,
+                           StreamObject, TextStringObject)
 
 
 class BearbeitungsFehler(Exception):
@@ -147,6 +149,27 @@ def darf_bearbeitet_werden(quelle):
     return _sicher(pruefe)
 
 
+def sperrt_andere_aus(quelle):
+    """True, wenn die Datei mit dem Kennwort des Besitzers geöffnet wurde und zum Öffnen
+    sonst ein anderes gilt. Dieses ist unbekannt und lässt sich nicht erhalten."""
+    def pruefe():
+        leser, art = _leser(quelle)
+        if art != PasswordType.OWNER_PASSWORD:
+            return False
+        from pypdf._encryption import AlgV4, AlgV5  # nur dort einzeln prüfbar
+
+        v = leser._encryption
+        kennwort = v._encode_password(quelle.kennwort)
+        if v.version > 4:
+            return not AlgV5.verify_user_password(
+                v.revision, kennwort, v.values.user_password_value,
+                v.values.user_encryption_value)
+        return not AlgV4.verify_user_password(
+            kennwort, v.revision, v.key_size, v.values.owner_password_value,
+            v.values.user_password_value, v.permissions, v.id1_entry, v.encrypt_metadata)
+    return _sicher(pruefe)
+
+
 def ist_signiert(quelle):
     def unterschrieben(felder, art=None):
         for eintrag in felder or []:
@@ -182,10 +205,13 @@ def baue(quellen, seiten, anzeige=False, auszug=False):
 def _baue(quellen, seiten, anzeige, auszug):
     erste, art = _leser(quellen[0])
     w = PdfWriter(clone_from=erste)
-    alle = {(0, n): s for n, s in enumerate(list(w.pages))}
+    alle = {(0, n): s for n, s in enumerate(_eigene_seiten(w))}
     for q in sorted({s.quelle for s in seiten} - {0}):
         vorher = len(w.pages)
-        w.append(_leser(quellen[q])[0])
+        leser = _leser(quellen[q])[0]
+        _trenne_namen(w, leser)
+        w.append(leser)
+        _uebernimm_ebenen(w, leser)
         alle.update({(q, n): s for n, s in enumerate(list(w.pages)[vorher:])})
 
     gewaehlt = [alle[s.quelle, s.nr] for s in seiten]
@@ -195,8 +221,8 @@ def _baue(quellen, seiten, anzeige, auszug):
         if angabe.drehung:
             seite[NameObject("/Rotate")] = NumberObject(
                 (int(_hole(seite, "/Rotate", 0)) + angabe.drehung) % 360)
-    for seite in entfernt:
-        w.remove_page(seite, clean=True)
+    for seite in entfernt:  # w.remove_page verwechselt gleich aussehende Seiten
+        w._replace_object(seite.indirect_reference, NullObject())
     _ordne(w, gewaehlt)
 
     wurzel = w.root_object
@@ -219,6 +245,101 @@ def _baue(quellen, seiten, anzeige, auszug):
     return ausgabe.getvalue()
 
 
+def _eigene_seiten(w):
+    """Manche PDFs führen dieselbe Seite mehrfach. Jede bekommt ein eigenes Objekt."""
+    seiten, bekannt = [], set()
+    for seite in list(w.pages):
+        # bei mehrfach geführten Seiten gilt nur noch das zuletzt angelegte Objekt
+        seite = seite.indirect_reference.get_object()
+        if seite.indirect_reference.idnum in bekannt:
+            kopie = PageObject(w)
+            kopie.update(dict.items(seite))
+            w._add_object(kopie)
+            seite = kopie
+        bekannt.add(seite.indirect_reference.idnum)
+        seiten.append(seite)
+    return seiten
+
+
+def _trenne_namen(w, leser):
+    """Sprungziele und Formularfelder heißen in vielen PDFs gleich. Ohne Trennung führten
+    Links der eingefügten Datei in die erste, und gleichnamige Felder gälten als eines."""
+    ziele = leser.named_destinations
+
+    def loese_auf(eintrag):
+        aktion = _hole(eintrag, "/A")
+        for ort, schluessel in ((eintrag, "/Dest"), (aktion, "/D")):
+            if not isinstance(ort, DictionaryObject):
+                continue
+            name = _hole(ort, schluessel)
+            if isinstance(name, (str, bytes)) and str(name) in ziele and (
+                    ort is eintrag or _hole(aktion, "/S") == "/GoTo"):
+                ort[NameObject(schluessel)] = ziele[str(name)].dest_array
+
+    for seite in leser.pages:
+        for eintrag in _hole(seite, "/Annots", []):
+            eintrag = eintrag.get_object()
+            if isinstance(eintrag, DictionaryObject):
+                loese_auf(eintrag)
+    offen, besucht = [_hole(leser.root_object, "/Outlines")], set()
+    while offen:
+        knoten = offen.pop()
+        if isinstance(knoten, DictionaryObject) and id(knoten) not in besucht:
+            besucht.add(id(knoten))
+            loese_auf(knoten)
+            offen += [_hole(knoten, "/First"), _hole(knoten, "/Next")]
+    leser.root_object.pop("/Dests", None)
+    _hole(leser.root_object, "/Names", {}).pop("/Dests", None)
+
+    def felder(wurzel):
+        for verweis in _hole(_hole(wurzel, "/AcroForm", {}), "/Fields", []):
+            feld = verweis.get_object()
+            if isinstance(feld, DictionaryObject) and "/T" in feld:
+                yield feld
+
+    vergeben = {str(_hole(f, "/T")) for f in felder(w.root_object)}
+    for feld in felder(leser.root_object):
+        name = neu = str(_hole(feld, "/T"))
+        n = 2
+        while neu in vergeben:
+            neu, n = f"{name} ({n})", n + 1
+        if neu != name:
+            feld[NameObject("/T")] = TextStringObject(neu)
+
+
+def _uebernimm_ebenen(w, leser):
+    """Ausgeblendete Ebenen der eingefügten Datei bleiben ausgeblendet."""
+    dort = _hole(leser.root_object, "/OCProperties")
+    if not isinstance(dort, DictionaryObject):
+        return
+    neu = w._id_translated[id(leser)]
+
+    def verweise(liste):
+        return [w.get_object(neu[v.idnum, v.generation]).indirect_reference
+                for v in liste or [] if (getattr(v, "idnum", None), getattr(
+                    v, "generation", None)) in neu]
+
+    regeln = _hole(dort, "/D", {})
+    alle = verweise(_hole(dort, "/OCGs"))
+    if _hole(regeln, "/BaseState") == "/OFF":
+        an = {v.idnum for v in verweise(_hole(regeln, "/ON"))}
+        aus = [v for v in alle if v.idnum not in an]
+    else:
+        aus = verweise(_hole(regeln, "/OFF"))
+    wurzel = w.root_object
+    if not isinstance(_hole(wurzel, "/OCProperties"), DictionaryObject):
+        wurzel[NameObject("/OCProperties")] = DictionaryObject()
+    hier = _hole(wurzel, "/OCProperties")
+    if not isinstance(_hole(hier, "/D"), DictionaryObject):
+        hier[NameObject("/D")] = DictionaryObject()
+    hier_regeln = _hole(hier, "/D")
+    versteckt = {v.idnum for v in aus}
+    for ort, schluessel, dazu in (
+            (hier, "/OCGs", alle), (hier_regeln, "/OFF", aus), (hier_regeln, "/Order", alle),
+            (hier_regeln, "/ON", [v for v in alle if v.idnum not in versteckt])):
+        ort[NameObject(schluessel)] = ArrayObject([*_hole(ort, schluessel, []), *dazu])
+
+
 def _ordne(w, gewaehlt):
     """Baut den Seitenbaum neu auf. pypdf hat vererbte Angaben schon in die Seiten kopiert."""
     knoten = w.root_object["/Pages"]
@@ -239,6 +360,8 @@ def _leer(objekt):
 def _entferne_spuren(w, gewaehlt):
     """Nimmt Lesezeichen, Formularwerte und Textbeschreibungen gelöschter Seiten heraus."""
     wurzel = w.root_object
+    for seite in gewaehlt:
+        _kuerze_bestandteile(seite)
     wurzel.pop("/StructTreeRoot", None)
     wurzel.pop("/MarkInfo", None)
 
@@ -267,6 +390,127 @@ def _entferne_spuren(w, gewaehlt):
                  if not _leer(ziel.get("/Page"))}
         if not _kuerze_lesezeichen(wurzel["/Outlines"], ziele, set()):
             wurzel.pop("/Outlines")
+    _kuerze_ziele(wurzel)
+
+
+def _kuerze_ziele(wurzel):
+    """Die Namen von Sprungzielen enthalten oft Überschriften."""
+    def lebt(ziel):
+        ziel = ziel.get_object()
+        if isinstance(ziel, DictionaryObject):
+            ziel = _hole(ziel, "/D")
+        return isinstance(ziel, ArrayObject) and bool(ziel) and not _leer(ziel[0])
+
+    alte = _hole(wurzel, "/Dests")
+    if isinstance(alte, DictionaryObject):
+        for name in [n for n, ziel in dict.items(alte) if not lebt(ziel)]:
+            del alte[name]
+    namen = _hole(wurzel, "/Names", {})
+    if "/Dests" not in namen:
+        return
+    paare, offen, besucht = [], [_hole(namen, "/Dests")], set()
+    while offen:
+        knoten = offen.pop(0)
+        if not isinstance(knoten, DictionaryObject) or id(knoten) in besucht:
+            continue
+        besucht.add(id(knoten))
+        liste = _hole(knoten, "/Names", [])
+        paare += [(n, z) for n, z in zip(list.__iter__(liste[0::2]), list.__iter__(liste[1::2]),
+                                         strict=False) if lebt(z)]
+        offen[:0] = [k.get_object() for k in _hole(knoten, "/Kids", [])]
+    namen[NameObject("/Dests")] = DictionaryObject(
+        {NameObject("/Names"): ArrayObject([teil for paar in paare for teil in paar])})
+
+
+# --- Bilder und andere Bestandteile, die sich mehrere Seiten teilen -------------------
+
+
+def _inhalt(objekt):
+    if isinstance(objekt, ArrayObject):
+        return b"\n".join(_inhalt(teil.get_object()) for teil in objekt)
+    return objekt.get_data() if isinstance(objekt, StreamObject) else b""
+
+
+def _namen(inhalt):
+    """Alle Namen, die im Seiteninhalt vorkommen. Lieber einer zu viel als einer zu wenig."""
+    gefunden = set()
+    for name in re.findall(rb"/([^\s()<>\[\]{}/%\x00]*)", inhalt):
+        name = re.sub(rb"#([0-9A-Fa-f]{2})", lambda t: bytes([int(t[1], 16)]), name)
+        gefunden.add("/" + name.decode("latin-1"))
+    return gefunden
+
+
+def _kuerze_bestandteile(seite):
+    """Viele Programme geben allen Seiten dasselbe Verzeichnis ihrer Bilder und Schriften.
+    Darüber blieben die Bilder gelöschter Seiten in der Datei. Jede Seite bekommt deshalb
+    ein eigenes, nur mit dem, was sie benutzt."""
+    besucht = set()
+    _kuerze_verzeichnis(seite, _inhalt(_hole(seite, "/Contents")), besucht)
+    for eintrag in _hole(seite, "/Annots", []):
+        eintrag = eintrag.get_object()
+        offen = [_hole(eintrag, "/AP")] if isinstance(eintrag, DictionaryObject) else []
+        while offen:
+            aussehen = offen.pop()
+            if isinstance(aussehen, StreamObject):
+                _kuerze_verzeichnis(aussehen, _inhalt(aussehen), besucht)
+            elif isinstance(aussehen, DictionaryObject):
+                offen += [z.get_object() for z in dict.values(aussehen)]
+
+
+def _kuerze_verzeichnis(besitzer, inhalt, besucht):
+    if id(besitzer) in besucht:
+        return
+    besucht.add(id(besitzer))
+    verzeichnis = _hole(besitzer, "/Resources")
+    if not isinstance(verzeichnis, DictionaryObject):
+        return
+    namen, gesehen, wuchs = _namen(inhalt), set(), True
+
+    def benutzt(schluessel):
+        return (schluessel in namen or not schluessel.isascii()
+                or schluessel.startswith("/Default"))  # gelten, ohne genannt zu werden
+
+    while wuchs:  # Bestandteile ohne eigenes Verzeichnis benutzen dieses mit
+        wuchs = False
+        for art, eintraege in list(dict.items(verzeichnis)):
+            eintraege = eintraege.get_object()
+            if not isinstance(eintraege, DictionaryObject):
+                continue
+            for schluessel, wert in list(dict.items(eintraege)):
+                if (art, schluessel) in gesehen or not benutzt(schluessel):
+                    continue
+                gesehen.add((art, schluessel))
+                for teil, teilinhalt in _teile(art, wert.get_object()):
+                    if "/Resources" in teil:
+                        _kuerze_verzeichnis(teil, teilinhalt, besucht)
+                    else:
+                        namen |= _namen(teilinhalt)
+                        wuchs = True
+    neu = DictionaryObject()
+    for art, eintraege in dict.items(verzeichnis):
+        inneres = eintraege.get_object()
+        if isinstance(inneres, DictionaryObject):
+            eintraege = DictionaryObject(
+                {s: w for s, w in dict.items(inneres) if benutzt(s)})
+        neu[art] = eintraege
+    besitzer[NameObject("/Resources")] = neu
+
+
+def _teile(art, wert):
+    """Bestandteile mit eigenem Zeicheninhalt: Formulare, Muster, Masken, gezeichnete
+    Schriften."""
+    if not isinstance(wert, DictionaryObject):
+        return []
+    if art == "/XObject" and _hole(wert, "/Subtype") == "/Form" or art == "/Pattern":
+        return [(wert, _inhalt(wert))]
+    if art == "/ExtGState":
+        maske = _hole(wert, "/SMask")
+        gruppe = _hole(maske, "/G") if isinstance(maske, DictionaryObject) else None
+        return [(gruppe, _inhalt(gruppe))] if gruppe is not None else []
+    if art == "/Font" and _hole(wert, "/Subtype") == "/Type3":
+        zeichen = _hole(wert, "/CharProcs", {})
+        return [(wert, b"\n".join(_inhalt(z.get_object()) for z in dict.values(zeichen)))]
+    return []
 
 
 def _ziel_fehlt(eintrag, ziele):

@@ -7,6 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtPdf import QPdfDocument
 
+from blattwerk.speichern import stand
+
 
 class LeseFehler(Exception):
     """Die Datei lässt sich nicht anzeigen; der Text ist für den Nutzer gedacht."""
@@ -23,6 +25,7 @@ class Quelle:
 
     daten: bytes
     kennwort: str = ""
+    stand: tuple | None = None  # der Datei, kurz vor dem Lesen
 
     def __repr__(self):
         return f"Quelle({len(self.daten)} Byte)"
@@ -39,6 +42,7 @@ def lade_quelle(pfad, kennwort="", parent=None):
     Dadurch bleibt die Datei unter Windows nicht gesperrt, solange sie angezeigt wird.
     """
     name = Path(pfad).name
+    gelesen = stand(pfad)
     try:
         daten = Path(pfad).read_bytes()
     except FileNotFoundError:
@@ -70,9 +74,9 @@ def lade_quelle(pfad, kennwort="", parent=None):
         if (neu.status() == QPdfDocument.Status.Ready
                 and neu.pageCount() == dokument.pageCount()):
             dokument.deleteLater()
-            return Quelle(daten, kennwort), neu
+            return Quelle(daten, kennwort, gelesen), neu
         neu.deleteLater()
-    return Quelle(daten, kennwort), dokument
+    return Quelle(daten, kennwort, gelesen), dokument
 
 
 def aus_daten(daten, kennwort="", parent=None):

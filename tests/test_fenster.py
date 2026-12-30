@@ -218,7 +218,12 @@ def test_suche(fenster, datei, warte):
     # die Markierung liegt auf dem Wort
     r = ansicht.treffer[0][1][0]
     warte(lambda: ansicht._kachel(249) in ansicht._bilder)
-    assert (255, 165, 60) in [farbe(ansicht, 249, r.x() + n, r.center().y()) for n in range(20)]
+    orange = (255, 165, 60)
+    flaeche = [farbe(ansicht, 249, r.x() + x, r.y() + r.height() * y / 6)
+               for y in range(1, 6) for x in range(0, int(r.width()), 2)]
+    assert orange in flaeche
+    assert any(max(f) < 160 for f in flaeche)  # Schrift
+    assert farbe(ansicht, 249, r.x() - 5, r.center().y()) == (255, 255, 255)
     fenster.suchfeld.setText("gibt es nicht")
     fenster._treffer(1)
     warte(lambda: not ansicht.sucht)
