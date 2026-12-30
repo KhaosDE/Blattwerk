@@ -48,6 +48,10 @@ class TestFenster(Hauptfenster):
         self.meldungen, self.kennwoerter, self.linkfragen = [], [], []
         self.kennwortfragen = []
         self.link_erlaubt = False
+        self.fragen = []  # welche Rückfragen kamen
+        self.ja = True  # Antwort auf Warnungen
+        self.speicherantwort = "verwerfen"
+        self.ziel, self.quellpfade, self.trennung = "", [], None
 
     def melde(self, text):
         self.meldungen.append(text)
@@ -55,6 +59,32 @@ class TestFenster(Hauptfenster):
     def frage_kennwort(self, name, falsch):
         self.kennwortfragen.append(falsch)
         return self.kennwoerter.pop(0)
+
+    def frage_signatur(self, name):
+        self.fragen.append("signatur")
+        return self.ja
+
+    def frage_besitzerkennwort(self, name):
+        self.fragen.append("besitzer")
+        return self.ja
+
+    def frage_schutz_entfaellt(self, name):
+        self.fragen.append("schutz")
+        return self.ja
+
+    def frage_speichern(self, name):
+        self.fragen.append("speichern")
+        return self.speicherantwort
+
+    def frage_ziel(self, vorschlag):
+        self.vorschlag = vorschlag
+        return str(self.ziel)
+
+    def frage_quellen(self):
+        return [str(p) for p in self.quellpfade]
+
+    def frage_trennung(self, seitenzahl):
+        return self.trennung
 
     def frage_link(self, adresse):
         self.linkfragen.append(adresse)
@@ -72,6 +102,7 @@ def fenster(einstellungen):
     f.resize(1000, 800)
     f.show()
     yield f
+    f.speicherantwort = "verwerfen"
     f.close()
     f.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

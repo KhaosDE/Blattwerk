@@ -1,6 +1,6 @@
 # Blattwerk
 
-PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach einem Update suchst. Version 0.2.0 liest und druckt PDFs; ändern kann sie noch nichts.
+PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach einem Update suchst. Version 0.3.0 liest und druckt PDFs und ordnet Seiten.
 
 ## Einrichtung auf Windows 11
 
@@ -11,6 +11,15 @@ PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach
 5. `Blattwerk.exe` doppelklicken.
 
 Einstellungen liegen in `%LOCALAPPDATA%\Blattwerk`.
+
+## Seiten ordnen
+
+Seiten in der Vorschau links markieren (mehrere mit Strg oder Umschalt, alle mit Strg+A) und mit der Maus verschieben. Drehen, Löschen, Einfügen und Trennen: Menü **Seiten** oder Rechtsklick in der Vorschau.
+
+- **Zusammenfügen:** Seiten → PDF am Ende anfügen …
+- **Trennen:** Seiten → Auswahl als neue PDF speichern … oder In mehrere PDFs trennen …
+
+Geändert wird die Datei erst mit **Speichern**. Beim ersten Speichern legt Blattwerk daneben eine Kopie des Originals an: „Name (Sicherung Datum Uhrzeit).pdf“. Brauchst du sie nicht mehr, lösche sie selbst. Gelöschte Seiten stehen dort noch drin.
 
 ## Update
 
@@ -38,6 +47,11 @@ Die Beschriftungen können je nach Windows-Version leicht abweichen.
 | Taste | Wirkung |
 |---|---|
 | Strg+O, Strg+P, Strg+W | Öffnen, Drucken, Reiter schließen |
+| Strg+S, Strg+Umschalt+S | Speichern, Speichern unter |
+| Strg+Z, Strg+Y | Rückgängig, Wiederholen |
+| Strg+R, Strg+Umschalt+R | Nach rechts, links drehen |
+| Strg+Umschalt+Pfeil hoch, runter | Seiten verschieben |
+| Entf (in der Vorschau) | Seiten löschen |
 | Strg+F, dann Eingabe | Suchen |
 | F3, Umschalt+F3 | Nächster, voriger Treffer |
 | Strg+Bild ab, Strg+Bild auf | Nächste, vorige Seite |

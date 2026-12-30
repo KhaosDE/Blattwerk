@@ -1,10 +1,13 @@
 """PDF-Dateien laden. Die Datei wird nur gelesen, nie verändert."""
 
 import io
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtPdf import QPdfDocument
+
+from blattwerk.speichern import stand
 
 
 class LeseFehler(Exception):
@@ -15,12 +18,31 @@ class KennwortNoetig(Exception):
     """Die Datei verlangt ein (anderes) Kennwort."""
 
 
+@dataclass
+class Quelle:
+    """Inhalt einer geöffneten Datei. Das Kennwort bleibt nur im Arbeitsspeicher; es wird
+    gebraucht, damit die Datei beim Speichern geschützt bleibt."""
+
+    daten: bytes
+    kennwort: str = ""
+    stand: tuple | None = None  # der Datei, kurz vor dem Lesen
+
+    def __repr__(self):
+        return f"Quelle({len(self.daten)} Byte)"
+
+
 def lade(pfad, kennwort="", parent=None):
-    """Liest die Datei ganz in den Speicher und gibt ein geladenes QPdfDocument zurück.
+    """Nur das geladene QPdfDocument, siehe lade_quelle."""
+    return lade_quelle(pfad, kennwort, parent)[1]
+
+
+def lade_quelle(pfad, kennwort="", parent=None):
+    """Liest die Datei ganz in den Speicher und gibt Quelle und QPdfDocument zurück.
 
     Dadurch bleibt die Datei unter Windows nicht gesperrt, solange sie angezeigt wird.
     """
     name = Path(pfad).name
+    gelesen = stand(pfad)
     try:
         daten = Path(pfad).read_bytes()
     except FileNotFoundError:
@@ -33,7 +55,7 @@ def lade(pfad, kennwort="", parent=None):
     if not daten:
         raise LeseFehler(f"„{name}“ ist leer (0 Byte).")
 
-    dokument = _aus_daten(daten, kennwort, parent)
+    dokument = aus_daten(daten, kennwort, parent)
     fehler = dokument.error()
     if fehler == QPdfDocument.Error.IncorrectPassword:
         dokument.deleteLater()
@@ -48,16 +70,16 @@ def lade(pfad, kennwort="", parent=None):
 
     ersatz = _mit_sichtbaren_formularfeldern(daten, kennwort)
     if ersatz:
-        neu = _aus_daten(ersatz, "", parent)
+        neu = aus_daten(ersatz, "", parent)
         if (neu.status() == QPdfDocument.Status.Ready
                 and neu.pageCount() == dokument.pageCount()):
             dokument.deleteLater()
-            return neu
+            return Quelle(daten, kennwort, gelesen), neu
         neu.deleteLater()
-    return dokument
+    return Quelle(daten, kennwort, gelesen), dokument
 
 
-def _aus_daten(daten, kennwort, parent):
+def aus_daten(daten, kennwort="", parent=None):
     dokument = QPdfDocument(parent)
     puffer = QBuffer(dokument)
     puffer.setData(daten)
@@ -76,22 +98,16 @@ def _mit_sichtbaren_formularfeldern(daten, kennwort):
     oder nicht möglich."""
     try:
         from pypdf import PdfReader, PdfWriter
-        from pypdf.generic import NameObject
 
         leser = PdfReader(io.BytesIO(daten))
         if leser.is_encrypted and not leser.decrypt(kennwort):
             return None
         if "/AcroForm" not in leser.root_object:
             return None
+        from blattwerk.bearbeiten import zeige_formularfelder
+
         schreiber = PdfWriter(clone_from=leser)
-        gefunden = False
-        for seite in schreiber.pages:
-            for eintrag in seite.get("/Annots") or []:
-                feld = eintrag.get_object()
-                if feld.get("/Subtype") == "/Widget" and "/AP" in feld:
-                    feld[NameObject("/Subtype")] = NameObject("/Stamp")
-                    gefunden = True
-        if not gefunden:
+        if not zeige_formularfelder(schreiber):
             return None
         ausgabe = io.BytesIO()
         schreiber.write(ausgabe)

@@ -1,19 +1,22 @@
 # Stand
 
-Version 0.2.0, 30.12.2026.
+Version 0.3.0, 30.12.2026.
 
 ## Was läuft
 
-Schritt 1 „PDFs lesen“ ist gebaut: Reiter, Blättern, Zoom, Suche, Seitenvorschau, Drucken, zuletzt geöffnete Dateien, Kennwortabfrage, Meldungen bei beschädigten Dateien, Windows-Fassung über GitHub Actions. Einrichtung: `README.md`.
+Schritt 1 „PDFs lesen“ und Schritt 2 „Seiten ordnen“ sind gebaut: Seiten drehen, löschen, verschieben, PDFs einfügen und trennen, rückgängig machen, sicheres Speichern mit Sicherungskopie. Bedienung und Einrichtung: `README.md`.
 
 Auf Tobis PC bestätigt (30.12.2026): Das Programm startet.
 
-Update-Funktion: Hilfe → Nach Update suchen. Findet erst etwas, wenn der Pull Request in `main` ist und danach eine höhere Version erscheint.
+Update-Funktion: Hilfe → Nach Update suchen. 0.2.0 ist die erste veröffentlichte Fassung; das erste echte Update ist 0.3.0.
 
 ## Ungeprüft (nur auf Tobis PC möglich)
 
 - Doppelklick auf eine PDF, auch bei schon laufendem Blattwerk (Fenster kommt nach vorn)
 - Druck auf Papier
+- Seiten mit der Maus in der Vorschau verschieben
+- Speichern in einem Ordner, den der überwachte Ordnerzugriff schützt
+- Gespeicherte Dateien in einem anderen Programm, zum Beispiel Microsoft Edge
 - Ein echtes Update von GitHub (geprüft sind Laden, Prüfsumme und Austausch einzeln, der Austausch auch unter Windows auf GitHub)
 - Startzeit (Ziel unter 2 Sekunden), ablesbar unter Hilfe → Über Blattwerk
 
@@ -24,4 +27,4 @@ Update-Funktion: Hilfe → Nach Update suchen. Findet erst etwas, wenn der Pull 
 
 ## Nächster Schritt
 
-Schritt 2 aus `IDEEN.md`, sobald Schritt 1 in `main` ist.
+Schritt 3 aus `IDEEN.md`, sobald Schritt 2 in `main` ist.

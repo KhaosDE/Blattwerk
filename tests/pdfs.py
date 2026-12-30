@@ -79,9 +79,10 @@ def formular(kennwort=None):
             NameObject("/F"): NumberObject(4), NameObject("/FT"): NameObject("/Tx"),
             NameObject("/T"): TextStringObject("feld"),
             NameObject("/AP"): _erscheinung(w, farbe)})))
-    seite[NameObject("/Annots")] = ArrayObject(eintraege)
-    w._root_object[NameObject("/AcroForm")] = DictionaryObject(
-        {NameObject("/Fields"): ArrayObject(eintraege[:1])})
+    # als Verweise, wie es die meisten Programme schreiben
+    seite[NameObject("/Annots")] = w._add_object(ArrayObject(eintraege))
+    w._root_object[NameObject("/AcroForm")] = w._add_object(DictionaryObject(
+        {NameObject("/Fields"): w._add_object(ArrayObject(eintraege[:1]))}))
     if kennwort:
         w.encrypt(kennwort, algorithm="AES-256")
     return _bytes(w)
@@ -94,4 +95,17 @@ def links(adresse="https://example.org/"):
         w.add_blank_page(400, 400)
     w.add_annotation(0, Link(rect=(50, 260, 150, 300), url=adresse))
     w.add_annotation(0, Link(rect=(50, 160, 150, 200), target_page_index=2))
+    return _bytes(w)
+
+
+def signiert():
+    """Trägt ein ausgefülltes Unterschriftsfeld (ohne echte Signatur)."""
+    w = PdfWriter()
+    w.add_blank_page(400, 400)
+    wert = DictionaryObject({NameObject("/Type"): NameObject("/Sig")})
+    feld = w._add_object(DictionaryObject({
+        NameObject("/FT"): NameObject("/Sig"), NameObject("/T"): TextStringObject("u"),
+        NameObject("/V"): w._add_object(wert)}))
+    w._root_object[NameObject("/AcroForm")] = w._add_object(DictionaryObject(
+        {NameObject("/Fields"): ArrayObject([feld]), NameObject("/SigFlags"): NumberObject(3)}))
     return _bytes(w)

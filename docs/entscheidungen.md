@@ -37,6 +37,16 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Vor dem Austausch: Prüfsumme von GitHub vergleichen und die neue Fassung zur Probe starten. Blockiert Windows sie, bleibt die alte unverändert. Die Prüfsumme erkennt Übertragungsfehler; wer das GitHub-Konto übernimmt, könnte trotzdem ein falsches Update veröffentlichen. Dagegen hülfe nur eine Signatur.
 - Den Austausch macht die neue Fassung aus `_update/neu`, weil Windows laufende Programmdateien nicht ersetzen lässt. Ersetzt werden nur `Blattwerk.exe` und `_internal`. Nach dem Austausch startet sie noch einmal zur Probe; scheitert das, kommt die alte zurück.
 
+### Beim Bau von Schritt 2 festgelegt (30.12.2026)
+
+- Änderungen sind eine Liste von Seiten im Arbeitsspeicher; erst beim Speichern entsteht daraus mit pypdf eine neue Datei. Rückgängig geht deshalb auch nach dem Speichern, solange der Reiter offen ist.
+- Sicherungskopie „Name (Sicherung Datum Uhrzeit).pdf“ im selben Ordner, einmal je geöffneter Datei: beim ersten Speichern, weil nur da das Original ersetzt wird. Blattwerk löscht Sicherungen nie.
+- Hat ein anderes Programm die Datei inzwischen geändert, überschreibt Blattwerk sie nicht.
+- Inhalte gelöschter Seiten (Text, Formularwerte, Lesezeichen, Textbeschreibungen) stehen nicht mehr in der gespeicherten Datei. In der Sicherungskopie stehen sie weiter.
+- Kennwortschutz bleibt beim Speichern erhalten. Wurde die Datei mit dem Besitzerkennwort geöffnet, ist das andere Kennwort unbekannt und gilt danach nicht mehr; Blattwerk warnt vorher. Hat der Ersteller Änderungen ausgeschlossen, ändert Blattwerk die Datei nicht.
+- Beim Einfügen bekommen gleichnamige Formularfelder eine Nummer, und Links der eingefügten Datei zeigen direkt auf ihre Seite statt auf einen Namen. Sonst würden Felder verschmelzen und Links ins falsche Dokument führen.
+- Beim Löschen von Seiten fällt die Vorlesestruktur (Tags für Vorleseprogramme) der ganzen Datei weg, weil sie Texte gelöschter Seiten enthält. Beim Umordnen entfallen eigene Seitennummern (`/PageLabels`).
+
 ## Bekannte Hürden auf dem Ziel-PC
 
 - Smart App Control kann nicht signierte Programme blockieren; Zustand auf dem PC noch nicht abgelesen. Nicht zum Abschalten raten.
