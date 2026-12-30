@@ -27,7 +27,7 @@ jobs:
       - name: Tests
         run: python -m pytest -q
       - name: Programmordner bauen
-        run: pyinstaller --noconfirm --onedir --windowed --name Blattwerk start.py
+        run: pyinstaller --noconfirm --onedir --windowed --name Blattwerk --icon blattwerk/symbol.ico --add-data blattwerk/symbol.ico:blattwerk start.py
       - name: Gebautes Programm prüfen
         shell: bash
         run: python tools/build_pruefen.py dist/Blattwerk/Blattwerk.exe | tee -a "$GITHUB_STEP_SUMMARY"

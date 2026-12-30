@@ -9,11 +9,14 @@ from pathlib import Path
 
 from PySide6.QtCore import (QLibraryInfo, QLocale, QSettings, QStandardPaths, QTimer,
                             QTranslator)
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from blattwerk.fenster import Hauptfenster
 from blattwerk.instanz import Instanz
 from blattwerk.startzeit import sekunden_seit_start
+
+SYMBOL = Path(__file__).parent / "symbol.ico"
 
 
 def datenordner():
@@ -41,6 +44,7 @@ def main(argumente=None):
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Blattwerk")
+    app.setWindowIcon(QIcon(str(SYMBOL)))
     sys.excepthook = _zeige_unerwarteten_fehler
     QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
     uebersetzer = QTranslator(app)

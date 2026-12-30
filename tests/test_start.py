@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from PySide6.QtGui import QIcon
+
+from blattwerk.app import SYMBOL
 from blattwerk.instanz import Instanz
 
 WURZEL = Path(__file__).parent.parent
@@ -48,3 +51,8 @@ def test_programm_startet_und_misst_die_startzeit(umgebung, text_pdf, tmp_path):
     finally:
         p.kill()
     assert 0 < json.loads(ergebnis.read_text())["sekunden"] < 30
+
+
+def test_symbol_enthaelt_alle_groessen():
+    groessen = {g.width() for g in QIcon(str(SYMBOL)).availableSizes()}
+    assert {16, 32, 48, 256} <= groessen

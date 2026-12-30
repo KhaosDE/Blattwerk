@@ -27,6 +27,7 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Suche fragt Qt seitenweise ab, weil `QPdfSearchModel` von selbst nur etwa zehn Seiten je Sekunde schafft.
 - Weblinks: nur `http`, `https` und `mailto`, nach Rückfrage. Andere Ziele (Dateien, Programme) werden nie geöffnet.
 - Druck: Originalgröße, zu große Seiten auf den bedruckbaren Bereich verkleinert, Querseiten gedreht.
+- Symbol: Seite mit Blatt und Band „PDF“, gezeichnet von `tools/symbol_erzeugen.py`. Unter 40 Bildpunkten ohne Schrift, weil sie dort unlesbar wäre.
 - Pakete `PySide6_Essentials` und `PySide6_Pdf` statt `PySide6`: spart den mitgelieferten Browser. Versionen sind festgeschrieben.
 
 ## Bekannte Hürden auf dem Ziel-PC

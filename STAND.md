@@ -6,12 +6,13 @@ Version 0.1.0, 30.12.2026.
 
 Schritt 1 „PDFs lesen“ ist gebaut: Reiter, Blättern, Zoom, Suche, Seitenvorschau, Drucken, zuletzt geöffnete Dateien, Kennwortabfrage, Meldungen bei beschädigten Dateien, Windows-Fassung über GitHub Actions. Einrichtung: `README.md`.
 
+Auf Tobis PC bestätigt (30.12.2026): Das Programm startet.
+
 ## Ungeprüft (nur auf Tobis PC möglich)
 
 - Doppelklick auf eine PDF, auch bei schon laufendem Blattwerk (Fenster kommt nach vorn)
 - Druck auf Papier
 - Startzeit (Ziel unter 2 Sekunden), ablesbar unter Hilfe → Über Blattwerk
-- Ob Smart App Control das nicht signierte Programm startet
 
 ## Offen
 
