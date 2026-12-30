@@ -4,18 +4,6 @@ Nur offene Ideen. Gebaut wird nur, was auf `Status: bereit` steht; neue Einfäll
 
 Am 30.12.2026 hat Tobi alle fünf Schritte freigegeben. Reihenfolge: von oben nach unten, ein Schritt pro Sitzung. Der nächste Schritt beginnt erst, wenn der vorige in `main` ist. Die festen Regeln in `docs/entscheidungen.md` gelten für jede Idee.
 
-## Schritt 1: PDFs lesen
-Status: bereit
-
-- Öffnen per Doppelklick, Dateiauswahl und Ziehen ins Fenster. Weitere Dateien öffnen als Reiter im schon laufenden Fenster.
-- Blättern, Zoom (auch Seitenbreite und ganze Seite), Suche im Text, Seitenvorschau am Rand, Drucken, zuletzt geöffnete Dateien.
-- PDFs mit Kennwort: Kennwort abfragen, nie speichern.
-- Beschädigte Dateien: verständliche Meldung statt Absturz.
-- Windows-Fassung über GitHub Actions bauen: Programmordner (PyInstaller `onedir`), keine Einzeldatei, als Download am Workflow-Lauf.
-- Anleitung in `README.md`: Einrichtung auf Windows 11 und wie man Blattwerk als Standard-App für `.pdf` wählt. Die Auswahl selbst trifft Tobi in Windows.
-
-Fertig, wenn: Tests mit erzeugten PDFs (Text, Scan, Kennwort, 300 Seiten, beschädigt) grün sind und der Workflow eine Windows-Fassung liefert. Startzeit unter Windows messen, Ziel unter 2 Sekunden. Doppelklick, Druck und Startzeit auf dem echten PC prüft Tobi; bis dahin „ungeprüft“ nennen.
-
 ## Schritt 2: Seiten ordnen
 Status: bereit
 
