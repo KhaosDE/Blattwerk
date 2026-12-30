@@ -106,5 +106,9 @@ def _spiele_update_ein(programmordner, datenordner, dateien):
     except UpdateFehler as fehler:
         QMessageBox.warning(None, "Blattwerk", str(fehler))
         ergebnis = 1
-    starte([programmordner / PROGRAMM, "--", *dateien], programmordner)
+    try:
+        starte([programmordner / PROGRAMM, "--", *dateien], programmordner)
+    except OSError as fehler:
+        QMessageBox.warning(None, "Blattwerk", f"Blattwerk lässt sich nicht starten:\n{fehler}")
+        ergebnis = 1
     return ergebnis

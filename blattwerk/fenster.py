@@ -27,6 +27,34 @@ def _stand(pfad):
         return None
 
 
+class UpdateAnzeige(QProgressDialog):
+    """Fortschritt, der sich beim Entpacken und Prüfen nicht wegklicken lässt."""
+
+    def __init__(self, parent):
+        super().__init__("GitHub wird nach einer neuen Fassung gefragt …", "Abbrechen",
+                         0, 0, parent)
+        self.gesperrt = False
+        self.setWindowTitle("Update")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setAutoClose(False)
+        self.setAutoReset(False)
+
+    def sperre(self):
+        self.gesperrt = True
+        self.setCancelButton(None)
+
+    def reject(self):
+        if not self.gesperrt:
+            self.cancel()
+            self.canceled.emit()
+
+    def closeEvent(self, ereignis):
+        if self.gesperrt:
+            ereignis.ignore()
+        else:
+            super().closeEvent(ereignis)
+
+
 class Reiter(QSplitter):
     def __init__(self, pfad, dokument, vorschau_sichtbar):
         super().__init__(Qt.Orientation.Horizontal)
@@ -419,17 +447,14 @@ class Hauptfenster(QMainWindow):
     def suche_update(self):
         from blattwerk import update
 
+        if self._beschaeftigt:
+            return
         ordner = update.programmordner()
         if ordner is None:
             self.informiere("Updates gibt es nur für die gebaute Windows-Fassung.")
             return
         self._beschaeftigt = True
-        anzeige = QProgressDialog("GitHub wird nach einer neuen Fassung gefragt …",
-                                  "Abbrechen", 0, 0, self)
-        anzeige.setWindowTitle("Update")
-        anzeige.setWindowModality(Qt.WindowModality.ApplicationModal)
-        anzeige.setAutoClose(False)
-        anzeige.setAutoReset(False)
+        anzeige = UpdateAnzeige(self)
 
         def fortschritt(da, alle):
             if alle > 0:
@@ -438,12 +463,13 @@ class Hauptfenster(QMainWindow):
             else:  # Entpacken und Probestart
                 anzeige.setMaximum(0)
                 anzeige.setLabelText("Update wird entpackt und geprüft …")
-                anzeige.setCancelButton(None)
+                if not anzeige.wasCanceled():
+                    anzeige.sperre()
             return not anzeige.wasCanceled()
 
         try:
             anzeige.show()
-            fassung = update.suche()
+            fassung = update.suche(abbrechen=anzeige.canceled)
             if anzeige.wasCanceled():
                 return
             anzeige.hide()
@@ -455,16 +481,19 @@ class Hauptfenster(QMainWindow):
             anzeige.reset()
             anzeige.setLabelText(f"Blattwerk {fassung.version} wird geladen …")
             anzeige.show()
-            update.bereite_vor(fassung, ordner, fortschritt)
-            update.uebergib(ordner, [self.reiter.widget(i).pfad
-                                     for i in range(self.reiter.count())])
+            update.bereite_vor(fassung, ordner, fortschritt, anzeige.canceled)
+            offen = [self.reiter.widget(i).pfad for i in range(self.reiter.count())]
+            update.uebergib(ordner, [*offen, *self._warteschlange])
+            self._warteschlange.clear()
         except update.Abgebrochen:
             return
         except update.UpdateFehler as fehler:
+            anzeige.gesperrt = False
             anzeige.hide()
             self.melde(str(fehler))
             return
         finally:
+            anzeige.gesperrt = False
             anzeige.close()
             anzeige.deleteLater()
             self._beschaeftigt = False

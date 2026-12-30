@@ -35,7 +35,7 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Update übers Internet statt aus einer von Hand geladenen ZIP. Das Repository ist dafür öffentlich, so braucht Blattwerk keinen Zugangsschlüssel. Keine selbsttätige Suche beim Start.
 - Quelle sind die GitHub-Releases dieses Repositorys. Der Workflow veröffentlicht nach dem Zusammenführen nach `main`, wenn `__version__` neu ist.
 - Vor dem Austausch: Prüfsumme von GitHub vergleichen und die neue Fassung zur Probe starten. Blockiert Windows sie, bleibt die alte unverändert. Die Prüfsumme erkennt Übertragungsfehler; wer das GitHub-Konto übernimmt, könnte trotzdem ein falsches Update veröffentlichen. Dagegen hülfe nur eine Signatur.
-- Den Austausch macht die neue Fassung aus `_update/neu`, weil Windows laufende Programmdateien nicht ersetzen lässt. Ersetzt werden nur `Blattwerk.exe` und `_internal`.
+- Den Austausch macht die neue Fassung aus `_update/neu`, weil Windows laufende Programmdateien nicht ersetzen lässt. Ersetzt werden nur `Blattwerk.exe` und `_internal`. Nach dem Austausch startet sie noch einmal zur Probe; scheitert das, kommt die alte zurück.
 
 ## Bekannte Hürden auf dem Ziel-PC
 

@@ -48,10 +48,12 @@ def pruefe_update(gebaut, ordner, datei):
     altes = subprocess.Popen([ziel / update.PROGRAMM], env=umgebung)
     try:
         warte(lambda: laufende() == altes.pid, "Start der alten Fassung")
-        time.sleep(1)
+        (ziel / update.ARBEIT / update.MERKDATEI).touch()  # wie bei update.uebergib
         einspieler = subprocess.Popen([neu / update.PROGRAMM, "--update-einspielen", ziel,
                                        "--", datei], env=umgebung, cwd=ziel)
-        time.sleep(2)
+        time.sleep(7)  # die alte Fassung räumt 5 s nach ihrem Start auf
+        if not (neu / "_internal" / "marke.txt").exists():
+            sys.exit("FEHLER: laufende Fassung hat das wartende Update gelöscht")
         if (ziel / "_internal" / "marke.txt").exists() or einspieler.poll() is not None:
             sys.exit("FEHLER: Update hat nicht auf das Ende der alten Fassung gewartet")
     finally:

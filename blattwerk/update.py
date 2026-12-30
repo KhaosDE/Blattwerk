@@ -6,6 +6,9 @@ Der einzige Internetzugriff des Programms, und nur auf Klick. Ablauf:
 2. Es beendet sich und übergibt an die neue Fassung in _update/neu. Diese tauscht die
    Programmdateien aus (laufende Dateien lassen sich unter Windows nicht ersetzen).
 3. Die ausgetauschte Fassung startet und räumt _update weg.
+
+Von der Übergabe bis zum Ende von Schritt 2 liegt in _update eine Merkdatei. Solange räumt
+kein zwischendurch gestartetes Blattwerk den Ordner weg.
 """
 
 import hashlib
@@ -32,6 +35,8 @@ PAKET = "Blattwerk-Windows.zip"
 PROGRAMM = "Blattwerk.exe" if sys.platform == "win32" else "Blattwerk"
 TEILE = ("_internal", PROGRAMM)
 ARBEIT = "_update"
+MERKDATEI = "einspielen-laeuft"
+MERKFRIST = 15 * 60  # danach gilt ein Einspielen ohne Abschluss als abgestürzt
 
 
 class UpdateFehler(Exception):
@@ -64,9 +69,10 @@ def als_zahlen(version):
 # --- Suchen und Laden ----------------------------------------------------------
 
 
-def hole(adresse, ziel=None, fortschritt=lambda da, alle: True):
+def hole(adresse, ziel=None, fortschritt=lambda da, alle: True, abbrechen=None):
     """Lädt eine Adresse. Ohne Ziel: Inhalt als bytes. Mit Ziel: schreibt die Datei und
-    gibt ihre SHA-256-Prüfsumme zurück. Das Fenster bleibt dabei bedienbar."""
+    gibt ihre SHA-256-Prüfsumme zurück. Das Fenster bleibt dabei bedienbar.
+    „abbrechen“ ist ein Signal, das den Vorgang sofort beendet."""
     netz = QNetworkAccessManager()
     anfrage = QNetworkRequest(QUrl(adresse))
     anfrage.setRawHeader(b"User-Agent", b"Blattwerk")
@@ -89,23 +95,31 @@ def hole(adresse, ziel=None, fortschritt=lambda da, alle: True):
             schreibfehler.append(fehler)
             antwort.abort()
 
-    def stand(da, alle):
-        if not abbruch and not fortschritt(da, alle):
+    def brich_ab():
+        if not antwort.isFinished():
             abbruch.append(True)
             antwort.abort()
+
+    def stand(da, alle):
+        if not abbruch and not fortschritt(da, alle):
+            brich_ab()
 
     antwort.readyRead.connect(lies)
     antwort.downloadProgress.connect(stand)
     antwort.finished.connect(schleife.quit)
+    if abbrechen is not None:
+        abbrechen.connect(brich_ab)
     try:
         if not antwort.isFinished():
             schleife.exec()
         if antwort.isOpen():
             lies()
     finally:
+        if abbrechen is not None:
+            abbrechen.disconnect(brich_ab)
         if datei:
             datei.close()
-    if abbruch:
+    if abbruch or not antwort.isFinished():
         raise Abgebrochen
     if schreibfehler:
         raise UpdateFehler(f"Die Datei lässt sich nicht speichern: {schreibfehler[0].strerror}")
@@ -121,10 +135,10 @@ def hole(adresse, ziel=None, fortschritt=lambda da, alle: True):
     return summe.hexdigest() if ziel else bytes(inhalt)
 
 
-def suche(adresse=ADRESSE, herkunft=HERKUNFT):
+def suche(adresse=ADRESSE, herkunft=HERKUNFT, abbrechen=None):
     """Die neueste veröffentlichte Fassung, None wenn die laufende aktuell ist."""
     try:
-        daten = json.loads(hole(adresse))
+        daten = json.loads(hole(adresse, abbrechen=abbrechen))
         version = daten["tag_name"].removeprefix("v")
         if als_zahlen(version) <= als_zahlen(__version__):
             return None
@@ -139,20 +153,24 @@ def suche(adresse=ADRESSE, herkunft=HERKUNFT):
                            "Bitte später noch einmal versuchen.") from None
 
 
-def bereite_vor(fassung, ordner, fortschritt):
+def bereite_vor(fassung, ordner, fortschritt, abbrechen=None):
     """Lädt, prüft und entpackt die Fassung; am installierten Programm ändert sich nichts."""
     arbeit = ordner / ARBEIT
+    if _einspielen_laeuft(ordner):
+        raise UpdateFehler("Ein Update wird gerade eingespielt. Bitte Blattwerk schließen "
+                           "und kurz warten.")
     try:
         if arbeit.exists():
             shutil.rmtree(arbeit)
         arbeit.mkdir()
         zip_datei = arbeit / PAKET
-        if hole(fassung.adresse, zip_datei, fortschritt) != fassung.pruefsumme:
+        if hole(fassung.adresse, zip_datei, fortschritt, abbrechen) != fassung.pruefsumme:
             raise UpdateFehler("Der Download ist unvollständig oder verändert (Prüfsumme "
                                "stimmt nicht). Es wurde nichts eingespielt.")
-        fortschritt(0, 0)
+        if not fortschritt(0, 0):
+            raise Abgebrochen
         im_hintergrund(lambda: _entpacke(zip_datei, arbeit / "neu"))
-        im_hintergrund(lambda: _probestart(arbeit / "neu", fassung.version))
+        im_hintergrund(lambda: _probestart(arbeit / "neu", arbeit, fassung.version))
     except OSError as fehler:
         raeume_auf(ordner)
         raise UpdateFehler(f"In den Programmordner lässt sich nicht schreiben:\n{ordner}\n\n"
@@ -173,16 +191,27 @@ def _entpacke(zip_datei, ziel):
         raise UpdateFehler("Die geladene Datei enthält kein vollständiges Blattwerk.")
 
 
-def _probestart(ordner, version):
-    ergebnis = ordner.parent / "probe.json"
+def _probestart(ordner, arbeit, version=None):
+    """Startet die Fassung in „ordner“ kurz zur Probe."""
+    ergebnis = arbeit / "probe.json"
+    ergebnis.unlink(missing_ok=True)
     try:
-        starte([ordner / PROGRAMM, "--selbsttest", ergebnis], ordner.parent).wait(60)
-        gemeldet = json.loads(ergebnis.read_text(encoding="utf-8"))["version"]
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        probe = starte([ordner / PROGRAMM, "--selbsttest", ergebnis], arbeit)
+        try:
+            probe.wait(60)
+        finally:
+            if probe.poll() is None:  # hängt: beenden, sonst bleiben Dateien gesperrt
+                probe.kill()
+                probe.wait()
+        daten = json.loads(ergebnis.read_text(encoding="utf-8"))
+        gemeldet, in_ordnung = daten["version"], daten["tls"] and probe.returncode == 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        in_ordnung = False
+    if not in_ordnung:
         raise UpdateFehler(
             "Die neue Fassung startet auf diesem PC nicht. Möglicherweise blockiert Windows "
-            "sie (Smart App Control). Die bisherige Fassung bleibt unverändert.") from None
-    if gemeldet != version:
+            "sie (Smart App Control). Die bisherige Fassung bleibt erhalten.")
+    if version and gemeldet != version:
         raise UpdateFehler(f"Die geladene Fassung meldet Version {gemeldet} statt {version}. "
                            "Es wurde nichts eingespielt.")
 
@@ -220,41 +249,53 @@ def starte(befehl, arbeitsordner):
 # --- Einspielen (läuft in der neuen Fassung aus _update/neu) -----------------------
 
 
+def _einspielen_laeuft(ordner):
+    try:
+        return time.time() - (ordner / ARBEIT / MERKDATEI).stat().st_mtime < MERKFRIST
+    except OSError:
+        return False
+
+
 def uebergib(ordner, dateien):
     """Startet das Einspielen; das laufende Programm muss sich danach beenden."""
+    merkdatei = ordner / ARBEIT / MERKDATEI
     try:
+        merkdatei.touch()
         starte([ordner / ARBEIT / "neu" / PROGRAMM, "--update-einspielen", ordner, "--",
                 *dateien], ordner)
     except OSError as fehler:
+        merkdatei.unlink(missing_ok=True)
         raise UpdateFehler(f"Die neue Fassung lässt sich nicht starten: {fehler}") from None
+
+
+def _verschiebe(von, nach, frist):
+    """Virenscanner halten frische Dateien manchmal kurz fest, deshalb mehrere Versuche."""
+    ende = time.monotonic() + frist
+    while True:
+        try:
+            os.rename(von, nach)
+            return
+        except PermissionError:
+            if time.monotonic() > ende:
+                raise
+            time.sleep(0.2)
 
 
 def spiele_ein(ordner, sperrdatei, frist=60):
     """Tauscht die Programmdateien aus. Bei einem Fehler steht danach wieder die alte
     Fassung an ihrem Platz."""
     arbeit = ordner / ARBEIT
+    merkdatei = arbeit / MERKDATEI
     neu, bereit, alt = (arbeit / n for n in ("neu", "bereit", "alt"))
     sperre = QLockFile(str(sperrdatei))
     sperre.setStaleLockTime(0)
-    if not sperre.tryLock(frist * 1000):
-        raise UpdateFehler("Blattwerk läuft noch. Bitte alle Fenster schließen und das "
-                           "Update noch einmal starten.")
     verschoben = []
-
-    def verschiebe(von, nach):
-        # Virenscanner halten frische Dateien manchmal kurz fest
-        ende = time.monotonic() + frist / 3
-        while True:
-            try:
-                os.rename(von, nach)
-                break
-            except PermissionError:
-                if time.monotonic() > ende:
-                    raise
-                time.sleep(0.2)
-        verschoben.append((von, nach))
-
+    aufraeumbar = True
     try:
+        merkdatei.touch()
+        if not sperre.tryLock(frist * 1000):
+            raise UpdateFehler("Blattwerk läuft noch. Bitte alle Fenster schließen und das "
+                               "Update noch einmal starten.")
         for rest in (bereit, alt):
             if rest.exists():
                 shutil.rmtree(rest)
@@ -262,22 +303,35 @@ def spiele_ein(ordner, sperrdatei, frist=60):
         alt.mkdir()
         shutil.copytree(neu / "_internal", bereit / "_internal", symlinks=True)
         shutil.copy2(neu / PROGRAMM, bereit / PROGRAMM)
-        for teil in TEILE:
-            verschiebe(ordner / teil, alt / teil)
-        for teil in TEILE:
-            verschiebe(bereit / teil, ordner / teil)
-    except OSError as fehler:
+        for von, nach in ([(ordner / t, alt / t) for t in TEILE]
+                          + [(bereit / t, ordner / t) for t in TEILE]):
+            _verschiebe(von, nach, frist / 3)
+            verschoben.append((von, nach))
+        _probestart(ordner, arbeit)
+    except (OSError, UpdateFehler) as fehler:
         for von, nach in reversed(verschoben):
-            os.rename(nach, von)
+            try:
+                _verschiebe(nach, von, frist / 3)
+            except OSError:
+                aufraeumbar = False
+        if not aufraeumbar:
+            raise UpdateFehler(
+                "Das Update ist gescheitert und die bisherige Fassung ließ sich nicht "
+                "vollständig zurückholen. Bitte „_internal“ und „" + PROGRAMM + "“ von Hand "
+                f"zurückkopieren, von\n{alt}\nnach\n{ordner}\n\n{fehler}") from None
+        if isinstance(fehler, UpdateFehler):
+            raise
         raise UpdateFehler("Das Update ließ sich nicht einspielen. Die bisherige Fassung "
                            f"bleibt erhalten.\n\n{fehler}") from None
     finally:
+        if aufraeumbar:
+            merkdatei.unlink(missing_ok=True)
         sperre.unlock()
 
 
 def raeume_auf(ordner):
     """Entfernt Reste eines Updates. Was noch benutzt wird, bleibt bis zum nächsten Start."""
-    if ordner is not None:
+    if ordner is not None and not _einspielen_laeuft(ordner):
         shutil.rmtree(ordner / ARBEIT, ignore_errors=True)
 
 

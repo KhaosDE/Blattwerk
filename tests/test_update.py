@@ -1,14 +1,20 @@
 import hashlib
 import io
 import json
+import os
+import sys
 import threading
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from PySide6.QtCore import QLockFile
+from PySide6.QtCore import QLockFile, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from blattwerk import __version__, update
+from blattwerk.fenster import UpdateAnzeige
 
 
 @pytest.fixture
@@ -17,6 +23,8 @@ def server():
 
     class Anfrage(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/haengt":
+                time.sleep(3)
             status, inhalt = antworten.get(self.path, (404, b""))
             self.send_response(status)
             self.send_header("Content-Length", str(len(inhalt)))
@@ -109,7 +117,7 @@ def test_vorbereiten_aendert_die_installation_nicht(server, installation, monkey
     veroeffentliche(server)
     update.bereite_vor(suche(server), installation, lambda da, alle: True)
     neu = installation / "_update" / "neu"
-    assert geprueft == [(neu, "9.0.0")]
+    assert geprueft == [(neu, neu.parent, "9.0.0")]
     assert (neu / update.PROGRAMM).read_text() == "neu"
     assert stand(installation) == ("alt", "alt", "bleibt")
 
@@ -140,7 +148,8 @@ def test_laden_abbrechen(server, installation):
 
 
 @pytest.fixture
-def vorbereitet(installation):
+def vorbereitet(installation, monkeypatch):
+    monkeypatch.setattr(update, "_probestart", lambda *a: None)
     with zipfile.ZipFile(io.BytesIO(paket())) as z:
         z.extractall(installation / "_update" / "neu")
     return installation
@@ -178,6 +187,107 @@ def test_einspielen_wartet_auf_laufendes_programm(vorbereitet, tmp_path):
     assert stand(vorbereitet) == ("alt", "alt", "bleibt")
 
 
+def test_neue_fassung_startet_nach_dem_austausch_nicht(vorbereitet, tmp_path, monkeypatch):
+    def scheitert(*_):
+        raise update.UpdateFehler("startet nicht")
+    monkeypatch.setattr(update, "_probestart", scheitert)
+    with pytest.raises(update.UpdateFehler, match="startet nicht"):
+        update.spiele_ein(vorbereitet, tmp_path / "sperre")
+    assert stand(vorbereitet) == ("alt", "alt", "bleibt")
+
+
+def test_kurz_gesperrte_dateien_auch_beim_zurueckrollen(vorbereitet, tmp_path, monkeypatch):
+    echt, versuche = update.os.rename, {}
+
+    def rename(von, nach):
+        n = versuche[von] = versuche.get(von, 0) + 1
+        neue_exe = von == vorbereitet / "_update" / "bereit" / update.PROGRAMM
+        zurueck = nach.parent.name == "bereit"
+        if neue_exe or (zurueck and n < 3):
+            raise PermissionError("gesperrt")
+        echt(von, nach)
+
+    monkeypatch.setattr(update.os, "rename", rename)
+    with pytest.raises(update.UpdateFehler, match="bleibt erhalten"):
+        update.spiele_ein(vorbereitet, tmp_path / "sperre", frist=3)
+    assert stand(vorbereitet) == ("alt", "alt", "bleibt")
+
+
+def test_zurueckrollen_unmoeglich_nennt_ort_und_behaelt_alte_dateien(vorbereitet, tmp_path,
+                                                                    monkeypatch):
+    echt = update.os.rename
+
+    def rename(von, nach):
+        if "bereit" in (von.parent.name, nach.parent.name) and von.name == update.PROGRAMM or (
+                von.parent.name == "alt"):
+            raise PermissionError("gesperrt")
+        echt(von, nach)
+
+    monkeypatch.setattr(update.os, "rename", rename)
+    with pytest.raises(update.UpdateFehler, match="von Hand"):
+        update.spiele_ein(vorbereitet, tmp_path / "sperre", frist=1)
+    update.raeume_auf(vorbereitet)
+    assert (vorbereitet / "_update" / "alt" / update.PROGRAMM).read_text() == "alt"
+
+
+def test_waehrend_des_einspielens_wird_nicht_aufgeraeumt(vorbereitet, monkeypatch):
+    monkeypatch.setattr(update, "starte", lambda *a: None)
+    update.uebergib(vorbereitet, [])
+    update.raeume_auf(vorbereitet)
+    assert (vorbereitet / "_update" / "neu" / update.PROGRAMM).exists()
+    with pytest.raises(update.UpdateFehler, match="gerade eingespielt"):
+        update.bereite_vor(None, vorbereitet, None)
+    merkdatei = vorbereitet / "_update" / update.MERKDATEI
+    vorhin = time.time() - update.MERKFRIST - 1
+    os.utime(merkdatei, (vorhin, vorhin))
+    update.raeume_auf(vorbereitet)
+    assert not (vorbereitet / "_update").exists()
+
+
+def test_haengender_probestart_wird_beendet(tmp_path, monkeypatch):
+    prozesse = []
+
+    def starte(*_):
+        p = update.subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        warten = p.wait
+        p.wait = lambda frist=None: warten(0.3 if frist else None)
+        prozesse.append(p)
+        return p
+
+    monkeypatch.setattr(update, "starte", starte)
+    with pytest.raises(update.UpdateFehler, match="startet auf diesem PC nicht"):
+        update._probestart(tmp_path, tmp_path, "9.0.0")
+    assert prozesse[0].poll() is not None
+
+
+@pytest.mark.parametrize("weg", ["knopf", "esc"])
+def test_haengende_suche_laesst_sich_sofort_abbrechen(server, fenster, weg):
+    anzeige = UpdateAnzeige(fenster)
+    anzeige.show()
+    QTimer.singleShot(200, lambda: (
+        QTest.keyClick(anzeige, Qt.Key.Key_Escape) if weg == "esc"
+        else anzeige.findChild(QPushButton).click()))
+    beginn = time.monotonic()
+    with pytest.raises(update.Abgebrochen):
+        update.suche(server.adresse + "haengt", abbrechen=anzeige.canceled)
+    assert time.monotonic() - beginn < 2
+    anzeige.deleteLater()
+
+
+def test_entpacken_laesst_sich_nicht_wegklicken(fenster):
+    anzeige = UpdateAnzeige(fenster)
+    anzeige.show()
+    anzeige.sperre()
+    QTest.keyClick(anzeige, Qt.Key.Key_Escape)
+    anzeige.close()
+    QApplication.processEvents()
+    assert anzeige.isVisible() and not anzeige.wasCanceled()
+    anzeige.gesperrt = False
+    anzeige.close()
+    assert not anzeige.isVisible()
+    anzeige.deleteLater()
+
+
 def test_ablauf_im_fenster(fenster, text_pdf, installation, monkeypatch):
     gesagt, uebergeben = [], []
     fenster.informiere = gesagt.append
@@ -185,13 +295,18 @@ def test_ablauf_im_fenster(fenster, text_pdf, installation, monkeypatch):
     assert "nur für die gebaute" in gesagt.pop()
 
     monkeypatch.setattr(update, "programmordner", lambda: installation)
-    monkeypatch.setattr(update, "suche", lambda: None)
+    monkeypatch.setattr(update, "suche", lambda **_: None)
     fenster.suche_update()
     assert "ist aktuell" in gesagt.pop()
 
+    def laden(_fassung, _ordner, melde, _abbrechen):
+        assert melde(1, 2) and melde(0, 0)
+        fenster.suche_update()  # zweiter Aufruf währenddessen: ohne Wirkung
+        fenster.oeffne_spaeter(["spaeter.pdf"])
+
     neu = update.Fassung("9.0.0", "", "", 50_000_000)
-    monkeypatch.setattr(update, "suche", lambda: neu)
-    monkeypatch.setattr(update, "bereite_vor", lambda f, o, melde: melde(1, 2) and melde(0, 0))
+    monkeypatch.setattr(update, "suche", lambda **_: neu)
+    monkeypatch.setattr(update, "bereite_vor", laden)
     monkeypatch.setattr(update, "uebergib", lambda o, d: uebergeben.append((o, d)))
     fenster.oeffne(text_pdf)
     fenster.frage_update = lambda f: False
@@ -199,5 +314,5 @@ def test_ablauf_im_fenster(fenster, text_pdf, installation, monkeypatch):
     assert uebergeben == [] and fenster.isVisible()
     fenster.frage_update = lambda f: True
     fenster.suche_update()
-    assert uebergeben == [(installation, [text_pdf])]
+    assert uebergeben == [(installation, [text_pdf, "spaeter.pdf"])]
     assert not fenster.isVisible()
