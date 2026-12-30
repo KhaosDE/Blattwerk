@@ -1,6 +1,6 @@
 # Blattwerk
 
-PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach einem Update suchst. Version 0.3.0 liest und druckt PDFs und ordnet Seiten.
+PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach einem Update suchst. Version 0.4.0 liest und druckt PDFs, ordnet Seiten und setzt Markierungen, Notizen und Text.
 
 ## Einrichtung auf Windows 11
 
@@ -20,6 +20,15 @@ Seiten in der Vorschau links markieren (mehrere mit Strg oder Umschalt, alle mit
 - **Trennen:** Seiten → Auswahl als neue PDF speichern … oder In mehrere PDFs trennen …
 
 Geändert wird die Datei erst mit **Speichern**. Beim ersten Speichern legt Blattwerk daneben eine Kopie des Originals an: „Name (Sicherung Datum Uhrzeit).pdf“. Brauchst du sie nicht mehr, lösche sie selbst. Gelöschte Seiten stehen dort noch drin.
+
+## Markieren und Notizen
+
+- **Markieren:** in der Leiste einschalten, dann Text mit gedrückter Maustaste überstreichen. Bleibt an, bis du es ausschaltest oder Esc drückst.
+- **Notiz** und **Text:** einschalten, Stelle anklicken, schreiben. Eine Notiz liest du, indem du mit der Maus darauf zeigst.
+- **Ändern:** Doppelklick auf Notiz oder Text.
+- **Löschen:** anklicken und Entf, oder Rechtsklick → Anmerkung löschen.
+
+Auf einem Scan gibt es keinen Text zum Markieren; Notiz und Text gehen auch dort.
 
 ## Update
 
@@ -51,7 +60,8 @@ Die Beschriftungen können je nach Windows-Version leicht abweichen.
 | Strg+Z, Strg+Y | Rückgängig, Wiederholen |
 | Strg+R, Strg+Umschalt+R | Nach rechts, links drehen |
 | Strg+Umschalt+Pfeil hoch, runter | Seiten verschieben |
-| Entf (in der Vorschau) | Seiten löschen |
+| Strg+H, Strg+M, Strg+T | Markieren, Notiz, Text |
+| Entf | In der Vorschau: Seiten löschen; auf der Seite: angeklickte Anmerkung löschen |
 | Strg+F, dann Eingabe | Suchen |
 | F3, Umschalt+F3 | Nächster, voriger Treffer |
 | Strg+Bild ab, Strg+Bild auf | Nächste, vorige Seite |

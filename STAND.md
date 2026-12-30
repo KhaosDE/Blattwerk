@@ -1,10 +1,10 @@
 # Stand
 
-Version 0.3.0, 30.12.2026.
+Version 0.4.0, 30.12.2026.
 
 ## Was läuft
 
-Schritt 1 „PDFs lesen“ und Schritt 2 „Seiten ordnen“ sind gebaut: Seiten drehen, löschen, verschieben, PDFs einfügen und trennen, rückgängig machen, sicheres Speichern mit Sicherungskopie. Bedienung und Einrichtung: `README.md`.
+Schritt 1 „PDFs lesen“, Schritt 2 „Seiten ordnen“ und Schritt 3 „Markieren und Notizen“ sind gebaut: Text markieren, Notizen und freien Text setzen, bearbeiten und löschen; Seiten drehen, löschen, verschieben, PDFs einfügen und trennen, rückgängig machen, sicheres Speichern mit Sicherungskopie. Bedienung und Einrichtung: `README.md`.
 
 Auf Tobis PC bestätigt (30.12.2026): Das Programm startet.
 
@@ -16,7 +16,7 @@ Update-Funktion: Hilfe → Nach Update suchen. 0.2.0 ist die erste veröffentlic
 - Druck auf Papier
 - Seiten mit der Maus in der Vorschau verschieben
 - Speichern in einem Ordner, den der überwachte Ordnerzugriff schützt
-- Gespeicherte Dateien in einem anderen Programm, zum Beispiel Microsoft Edge
+- Gespeicherte Dateien in Microsoft Edge: Reihenfolge und Drehung, Markierungen, Notizen und freier Text
 - Ein echtes Update von GitHub (geprüft sind Laden, Prüfsumme und Austausch einzeln, der Austausch auch unter Windows auf GitHub)
 - Startzeit (Ziel unter 2 Sekunden), ablesbar unter Hilfe → Über Blattwerk
 
@@ -27,4 +27,4 @@ Update-Funktion: Hilfe → Nach Update suchen. 0.2.0 ist die erste veröffentlic
 
 ## Nächster Schritt
 
-Schritt 3 aus `IDEEN.md`, sobald Schritt 2 in `main` ist.
+Schritt 4 aus `IDEEN.md`, sobald Schritt 3 in `main` ist. Dafür das Repository `KhaosDE/Unterschrift` zur Sitzung hinzufügen.

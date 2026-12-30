@@ -4,12 +4,12 @@ import json
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QInputDialog, QLabel,
-                               QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressDialog,
-                               QSpinBox, QSplitter, QStackedWidget, QStatusBar, QTabWidget,
-                               QToolBar)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
+                               QMessageBox, QPlainTextEdit, QProgressDialog, QSpinBox, QSplitter,
+                               QStackedWidget, QStatusBar, QTabWidget, QToolBar)
 
 from blattwerk import __version__
 from blattwerk.ansicht import Seitenansicht, Zoomart
@@ -59,7 +59,8 @@ class Reiter(QSplitter):
         self.quelle = quelle
         self.dokument = dokument
         self.bearbeitung = Bearbeitung(quelle, dokument.pageCount())
-        self.freigegeben = False  # Schutz und Signatur sind geprüft
+        self.gezeigt = self.bearbeitung.seiten
+        self.freigegeben = set()  # wofür Schutz und Signatur schon geprüft sind
         self.gesichert = False  # die Datei unter „pfad“ stammt von Blattwerk
         dokument.setParent(self)
         self.vorschau = Vorschau(dokument, self.bearbeitung.seiten)
@@ -72,6 +73,19 @@ class Reiter(QSplitter):
         self.vorschau.seite_gewaehlt.connect(self.ansicht.gehe_zu)
         self.ansicht.seite_geaendert.connect(self.vorschau.zeige_seite)
         self.vorschau.zeige_seite(0)
+        self.ansicht.hole_anmerkungen = self._anmerkungen
+
+    def _anmerkungen(self, nr):
+        from blattwerk.anmerkungen import NOTIZ, TEXT
+        from blattwerk.bearbeiten import BearbeitungsFehler
+
+        try:
+            lage = self.bearbeitung.lage(nr, self.dokument.pagePointSize(nr))
+            return [(kennung, [lage.rechteck(e) for e in a.ecken], a.text,
+                     a.art in (NOTIZ, TEXT) and getattr(a, "eigen", True))
+                    for kennung, a in self.bearbeitung.anmerkungen(nr)]
+        except BearbeitungsFehler:
+            return []  # lesen geht trotzdem
 
     def geaendert(self):
         return self.bearbeitung.geaendert
@@ -93,7 +107,9 @@ class Reiter(QSplitter):
                                      "Fassung wäre nicht lesbar.")
         altes, self.dokument = self.dokument, neu
         self.vorschau.setze_dokument(neu, b.seiten, auswahl)
-        self.ansicht.setze_dokument(neu, seite)
+        plaetze = {s[:3]: i for i, s in enumerate(self.gezeigt)}
+        self.ansicht.setze_dokument(neu, seite, [plaetze.get(s[:3]) for s in b.seiten])
+        self.gezeigt = b.seiten
         self.vorschau.zeige_seite(self.ansicht.seite())
         altes.deleteLater()
 
@@ -167,6 +183,14 @@ class Hauptfenster(QMainWindow):
         trennen = a("In mehrere PDFs trennen …", self.trenne)
         self._seitenaktionen = [rechts, links, hoch, runter, loeschen, None, einfuegen,
                                 anhaengen, None, auszug, trennen]
+        self.werkzeuge = {}
+        for name, text, taste, hinweis in (
+                ("markieren", "Markieren", "Ctrl+H", "Text mit der Maus gelb markieren"),
+                ("notiz", "Notiz", "Ctrl+M", "Notiz an eine Stelle heften"),
+                ("text", "Text", "Ctrl+T", "Text auf die Seite schreiben")):
+            aktion = a(text, lambda n=name: self._werkzeug_gewaehlt(n), [taste], hinweis)
+            aktion.setCheckable(True)
+            self.werkzeuge[name] = aktion
         drucken = a("Drucken …", self.drucke, ["Ctrl+P"])
         zu = a("Reiter schließen", lambda: self.schliesse_reiter(self.reiter.currentIndex()),
                ["Ctrl+W", "Ctrl+F4"])
@@ -201,6 +225,8 @@ class Hauptfenster(QMainWindow):
         datei.addActions([zu, ende])
         bearbeiten = self.menuBar().addMenu("&Bearbeiten")
         bearbeiten.addActions([self.rueckgaengig, self.wiederholen])
+        bearbeiten.addSeparator()
+        bearbeiten.addActions(list(self.werkzeuge.values()))
         self._fuelle_seitenmenue(self.menuBar().addMenu("&Seiten"))
         ansicht = self.menuBar().addMenu("&Ansicht")
         ansicht.addActions([self.vorschau, self.breite, self.ganz, hundert])
@@ -249,13 +275,16 @@ class Hauptfenster(QMainWindow):
         leiste.addWidget(self.zoomfeld)
         leiste.addActions([groesser, self.breite, self.ganz])
         leiste.addSeparator()
+        leiste.addActions(list(self.werkzeuge.values()))
+        leiste.addSeparator()
         leiste.addWidget(self.suchfeld)
         leiste.addActions([davor, weiter])
         leiste.addWidget(self.suchstand)
         self._nur_mit_dokument = [drucken, zu, zurueck, vor, kleiner, groesser, self.breite,
                                   self.ganz, hundert, suchen, weiter, davor, self.seitenfeld,
                                   self.zoomfeld, self.suchfeld, speichern_unter,
-                                  *filter(None, self._seitenaktionen)]
+                                  *filter(None, self._seitenaktionen),
+                                  *self.werkzeuge.values()]
 
     def _fuelle_seitenmenue(self, menue):
         for aktion in self._seitenaktionen:
@@ -352,20 +381,130 @@ class Hauptfenster(QMainWindow):
                                                   str(self.aktuell().pfad.parent))
         return (je_datei, ordner) if ordner else None
 
+    def frage_text(self, titel, text="", groesse=None):
+        """Text und Schriftgröße (falls eine vorgegeben ist) oder None."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(titel)
+        feld = QPlainTextEdit(text)
+        feld.setTabChangesFocus(True)
+        feld.setAccessibleName(titel)
+        knoepfe = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        knoepfe.accepted.connect(dialog.accept)
+        knoepfe.rejected.connect(dialog.reject)
+        anordnung = QFormLayout(dialog)
+        anordnung.addRow(feld)
+        zahl = QSpinBox()
+        zahl.setRange(6, 72)
+        if groesse is not None:
+            zahl.setValue(round(groesse))
+            anordnung.addRow("Schriftgröße:", zahl)
+        anordnung.addRow(knoepfe)
+        feld.setFocus()
+        angenommen = dialog.exec() == QDialog.DialogCode.Accepted
+        ergebnis = feld.toPlainText(), zahl.value()
+        dialog.deleteLater()
+        return ergebnis if angenommen and ergebnis[0].strip() else None
+
+    # --- Anmerkungen -------------------------------------------------------------
+
+    def _werkzeug_gewaehlt(self, name):
+        self._setze_werkzeug(name if self.werkzeuge[name].isChecked() else None)
+
+    def _setze_werkzeug(self, name):
+        for eigener, aktion in self.werkzeuge.items():
+            aktion.setChecked(eigener == name)
+        if self.aktuell():
+            self.aktuell().ansicht.setze_werkzeug(
+                {"notiz": "ort", "text": "ort"}.get(name, name))
+            if name:
+                self.aktuell().ansicht.setFocus()  # damit Esc ankommt
+        hinweis = {"markieren": "Text mit gedrückter Maustaste überstreichen. Esc beendet.",
+                   "notiz": "Stelle für die Notiz anklicken. Esc bricht ab.",
+                   "text": "Stelle für den Text anklicken. Esc bricht ab."}
+        self.statusBar().showMessage(hinweis.get(name, ""))
+
+    def _markiere(self, nr, rechtecke):
+        from blattwerk.anmerkungen import MARKIERUNG, neue
+
+        dokument = self.aktuell().dokument
+
+        def aenderung(b):
+            lage = b.lage(nr, dokument.pagePointSize(nr))
+            b.merke_an(nr, neue(MARKIERUNG, map(lage.ecken, rechtecke)))
+        self._aendere(aenderung, "anmerken")
+
+    def _kein_text(self):
+        self.statusBar().showMessage("Hier ist kein Text zum Markieren. Bei einem Scan ist die "
+                                     "Seite nur ein Bild.", 8000)
+
+    def _setze_an_ort(self, nr, ort):
+        from blattwerk.anmerkungen import NOTIZ, TEXT
+
+        art = TEXT if self.werkzeuge["text"].isChecked() else NOTIZ
+        self._setze_werkzeug(None)
+        if self._darf_aendern(self.aktuell(), "anmerken"):
+            self._schreibe_text(nr, ort, art)
+
+    def _bearbeite_anmerkung(self, nr, kennung):
+        reiter = self.aktuell()
+        alte = dict(reiter.bearbeitung.anmerkungen(nr))[kennung]
+        if self._darf_aendern(reiter, "anmerken"):
+            lage = reiter.bearbeitung.lage(nr, reiter.dokument.pagePointSize(nr))
+            self._schreibe_text(nr, lage.rechteck(alte.ecken[0]).topLeft(), alte.art, alte.text,
+                                alte.groesse, kennung)
+
+    def _schreibe_text(self, nr, ort, art, text="", groesse=12, statt=None):
+        """Fragt nach dem Text und setzt ihn als Notiz oder direkt auf die Seite."""
+        from blattwerk.anmerkungen import (NOTIZGROESSE, TEXT, neue, nicht_darstellbar,
+                                           textflaeche)
+
+        frei = art == TEXT
+        while True:
+            antwort = self.frage_text("Text auf die Seite schreiben" if frei else "Notiz", text,
+                                      groesse if frei else None)
+            if antwort is None:
+                return
+            text, neue_groesse = antwort
+            groesse = neue_groesse if frei else groesse
+            fehlend = nicht_darstellbar(text) if frei else ""
+            if not fehlend:
+                break
+            self.melde("Diese Zeichen lassen sich nicht auf die Seite schreiben: "
+                       f"{' '.join(fehlend)}\nIn einer Notiz geht es.")
+        seite = self.aktuell().dokument.pagePointSize(nr)
+        if frei:
+            flaeche = textflaeche(text, groesse, ort, seite)
+            if flaeche.height() > seite.height() or flaeche.width() > seite.width():
+                self.melde("Der Text passt in dieser Größe nicht auf die Seite.")
+                return
+        else:
+            flaeche = QRectF(max(0, min(ort.x(), seite.width() - NOTIZGROESSE)),
+                             max(0, min(ort.y(), seite.height() - NOTIZGROESSE)),
+                             NOTIZGROESSE, NOTIZGROESSE)
+        self._aendere(lambda b: b.merke_an(
+            nr, neue(art, [b.lage(nr, seite).ecken(flaeche)], text, groesse), statt), "anmerken")
+
+    def _loesche_anmerkung(self, nr, kennung):
+        self._aendere(lambda b: b.loesche_anmerkung(nr, kennung), "anmerken")
+
     # --- Seiten ordnen ---------------------------------------------------------
 
-    def _darf_aendern(self, reiter):
+    def _darf_aendern(self, reiter, zweck="ordnen"):
         """Prüft vor der ersten Änderung Einschränkungen und Signatur."""
         from blattwerk.bearbeiten import (BearbeitungsFehler, darf_bearbeitet_werden,
                                           ist_signiert, sperrt_andere_aus)
 
-        if reiter.freigegeben:
+        if zweck in reiter.freigegeben:
             return True
         name = reiter.pfad.name
         try:
-            if not darf_bearbeitet_werden(reiter.quelle):
+            if not darf_bearbeitet_werden(reiter.quelle, anmerken=zweck == "anmerken"):
                 self.melde(f"Der Ersteller von „{name}“ hat Änderungen ausgeschlossen.")
                 return False
+            if reiter.freigegeben:  # Signatur und Kennwort sind schon geklärt
+                reiter.freigegeben.add(zweck)
+                return True
             if ist_signiert(reiter.quelle) and not self.frage_signatur(name):
                 return False
             if sperrt_andere_aus(reiter.quelle) and not self.frage_besitzerkennwort(name):
@@ -373,16 +512,16 @@ class Hauptfenster(QMainWindow):
         except BearbeitungsFehler as fehler:
             self.melde(str(fehler))
             return False
-        reiter.freigegeben = True
+        reiter.freigegeben.add(zweck)
         return True
 
-    def _aendere(self, aenderung):
+    def _aendere(self, aenderung, zweck="ordnen"):
         """aenderung: ändert die Bearbeitung und gibt die danach markierten Seiten zurück
         (None: keine besondere Auswahl)."""
         from blattwerk.bearbeiten import BearbeitungsFehler
 
         reiter = self.aktuell()
-        if reiter is None or self._beschaeftigt or not self._darf_aendern(reiter):
+        if reiter is None or self._beschaeftigt or not self._darf_aendern(reiter, zweck):
             return
         b = reiter.bearbeitung
         vorher, seiten = b.stand(), b.seiten
@@ -406,7 +545,9 @@ class Hauptfenster(QMainWindow):
         self._aktualisiere()
 
     def _schritt(self, name):
-        self._aendere(lambda b: getattr(b, name)())
+        erlaubt = self.aktuell().freigegeben
+        if erlaubt:  # ohne vorherige Änderung gibt es nichts rückgängig zu machen
+            self._aendere(lambda b: getattr(b, name)(), next(iter(erlaubt)))
 
     def drehe(self, grad):
         gewaehlt = self.aktuell().auswahl()
@@ -677,6 +818,12 @@ class Hauptfenster(QMainWindow):
         ansicht.zoom_geaendert.connect(self._aktualisiere)
         ansicht.suche_geaendert.connect(self._aktualisiere)
         ansicht.weblink.connect(self.oeffne_link)
+        ansicht.text_markiert.connect(self._markiere)
+        ansicht.kein_text.connect(self._kein_text)
+        ansicht.ort_gewaehlt.connect(self._setze_an_ort)
+        ansicht.werkzeug_beendet.connect(lambda: self._setze_werkzeug(None))
+        ansicht.anmerkung_loeschen.connect(self._loesche_anmerkung)
+        ansicht.anmerkung_bearbeiten.connect(self._bearbeite_anmerkung)
         ansicht.erste_seite_gezeigt.connect(self.erste_seite_gezeigt)
         self.reiter.setCurrentIndex(self.reiter.addTab(neu, ""))
         if alt is not None:  # Datei wurde inzwischen geändert: alten Stand ersetzen
@@ -946,6 +1093,9 @@ class Hauptfenster(QMainWindow):
             ansicht.naechster_treffer(schritt)
 
     def _reiter_gewechselt(self, _nr):
+        for reiter in self._alle_reiter():
+            reiter.ansicht.setze_werkzeug(None)
+        self._setze_werkzeug(None)
         if self.aktuell():
             text = self.aktuell().ansicht.suchtext()
             self.suchfeld.blockSignals(True)

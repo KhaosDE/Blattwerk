@@ -1,4 +1,4 @@
-"""Seiten ordnen: drehen, löschen, verschieben, einfügen, trennen.
+"""Seiten ordnen und mit Anmerkungen versehen.
 
 Bearbeitet wird nur eine Liste von Seiten im Arbeitsspeicher. „baue“ erzeugt daraus die
 PDF, für die Anzeige ebenso wie zum Speichern. Die geöffneten Dateien bleiben unberührt.
@@ -14,6 +14,8 @@ from pypdf.constants import UserAccessPermissions
 from pypdf.generic import (ArrayObject, DictionaryObject, NameObject, NullObject, NumberObject,
                            StreamObject, TextStringObject)
 
+from blattwerk import anmerkungen
+
 
 class BearbeitungsFehler(Exception):
     """Der Text ist für den Nutzer gedacht."""
@@ -23,6 +25,8 @@ class Seite(NamedTuple):
     quelle: int
     nr: int
     drehung: int = 0
+    anmerkungen: tuple = ()  # neue
+    geloescht: tuple = ()  # Nummern der entfernten Anmerkungen aus der Datei
 
 
 class Bearbeitung:
@@ -93,6 +97,40 @@ class Bearbeitung:
         self._setze(self.seiten[:vor] + tuple(neu) + self.seiten[vor:])
         return list(range(vor, vor + len(neu)))
 
+    def _setze_seite(self, platz, **werte):
+        self._setze(tuple(s._replace(**werte) if i == platz else s
+                          for i, s in enumerate(self.seiten)))
+
+    def merke_an(self, platz, neue, statt=None):
+        """Fügt eine Anmerkung hinzu, bei „statt“ anstelle einer anderen."""
+        s = self._ohne(platz, statt)
+        self._setze_seite(platz, anmerkungen=(*s.anmerkungen, neue), geloescht=s.geloescht)
+
+    def loesche_anmerkung(self, platz, kennung):
+        s = self._ohne(platz, kennung)
+        self._setze_seite(platz, anmerkungen=s.anmerkungen, geloescht=s.geloescht)
+
+    def _ohne(self, platz, kennung):
+        s = self.seiten[platz]
+        if isinstance(kennung, int):
+            return s._replace(geloescht=(*s.geloescht, kennung))
+        return s._replace(anmerkungen=tuple(a for a in s.anmerkungen if a.kennung != kennung))
+
+    def lage(self, platz, anzeigegroesse):
+        """Umrechnung zwischen Anzeige und PDF für diese Seite."""
+        s = self.seiten[platz]
+        return _sicher(lambda: anmerkungen.Lage(
+            _gelesene_seite(self.quellen[s.quelle], s.nr), s.drehung, anzeigegroesse))
+
+    def anmerkungen(self, platz):
+        """Paare aus Kennung und Anmerkung, die unterste zuerst. Die Kennung ist bei
+        Anmerkungen aus der Datei eine Nummer."""
+        s = self.seiten[platz]
+        vorhandene = _sicher(lambda: anmerkungen.lies(
+            _gelesene_seite(self.quellen[s.quelle], s.nr)))
+        return ([(a.nr, a) for a in vorhandene if a.nr not in s.geloescht]
+                + [(a.kennung, a) for a in s.anmerkungen])
+
     def rueckgaengig(self):
         if self._zurueck:
             self._vor.append(self.seiten)
@@ -122,6 +160,12 @@ def _leser(quelle):
     return leser, art
 
 
+def _gelesene_seite(quelle, nr):
+    if quelle.seiten is None:
+        quelle.seiten = list(_leser(quelle)[0].pages)
+    return quelle.seiten[nr]
+
+
 def _sicher(arbeit):
     """pypdf meldet beschädigte Dateien mit vielen verschiedenen Ausnahmen."""
     try:
@@ -138,14 +182,17 @@ def ist_geschuetzt(quelle):
     return _sicher(lambda: _leser(quelle)[0].is_encrypted)
 
 
-def darf_bearbeitet_werden(quelle):
-    """False, wenn der Ersteller Änderungen ausgeschlossen hat."""
+def darf_bearbeitet_werden(quelle, anmerken=False):
+    """False, wenn der Ersteller das Ordnen (oder Anmerken) ausgeschlossen hat."""
+    eigenes = UserAccessPermissions.ADD_OR_MODIFY if anmerken else (
+        UserAccessPermissions.ASSEMBLE_DOC)
+
     def pruefe():
         leser, art = _leser(quelle)
         if art != PasswordType.USER_PASSWORD:
             return True
         return bool(leser.user_access_permissions
-                    & (UserAccessPermissions.MODIFY | UserAccessPermissions.ASSEMBLE_DOC))
+                    & (UserAccessPermissions.MODIFY | eigenes))
     return _sicher(pruefe)
 
 
@@ -209,12 +256,20 @@ def _baue(quellen, seiten, anzeige, auszug):
     for q in sorted({s.quelle for s in seiten} - {0}):
         vorher = len(w.pages)
         leser = _leser(quellen[q])[0]
+        dortige = list(leser.pages)
+        for s in seiten:  # vor dem Übernehmen, danach stimmen die Nummern nicht mehr
+            if s.quelle == q and s.geloescht:
+                anmerkungen.entferne(dortige[s.nr], s.geloescht)
         _trenne_namen(w, leser)
         w.append(leser)
         _uebernimm_ebenen(w, leser)
         alle.update({(q, n): s for n, s in enumerate(list(w.pages)[vorher:])})
 
     gewaehlt = [alle[s.quelle, s.nr] for s in seiten]
+    for seite, angabe in zip(gewaehlt, seiten, strict=True):
+        if angabe.quelle == 0 and angabe.geloescht:
+            _entferne_anmerkungen(w, seite, angabe.geloescht, gewaehlt)
+        anmerkungen.schreibe(w, seite, angabe.anmerkungen)
     behalten = {(s.quelle, s.nr) for s in seiten}
     entfernt = [s for platz, s in alle.items() if platz not in behalten]
     for seite, angabe in zip(gewaehlt, seiten, strict=True):
@@ -243,6 +298,15 @@ def _baue(quellen, seiten, anzeige, auszug):
     ausgabe = io.BytesIO()
     w.write(ausgabe)
     return ausgabe.getvalue()
+
+
+def _entferne_anmerkungen(w, seite, nummern, alle_seiten):
+    entfernt = anmerkungen.entferne(seite, nummern)
+    noch_da = {getattr(v, "idnum", None) for s in alle_seiten for v in _hole(s, "/Annots", [])}
+    for verweis in entfernt:
+        # auch die Textbeschreibung der Datei kann noch darauf zeigen
+        if verweis.idnum not in noch_da:
+            w._replace_object(verweis, NullObject())
 
 
 def _eigene_seiten(w):

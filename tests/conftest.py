@@ -51,6 +51,8 @@ class TestFenster(Hauptfenster):
         self.fragen = []  # welche Rückfragen kamen
         self.ja = True  # Antwort auf Warnungen
         self.speicherantwort = "verwerfen"
+        self.texte = []  # Antworten auf die Frage nach Notiz oder Text
+        self.textfragen = []
         self.ziel, self.quellpfade, self.trennung = "", [], None
 
     def melde(self, text):
@@ -75,6 +77,10 @@ class TestFenster(Hauptfenster):
     def frage_speichern(self, name):
         self.fragen.append("speichern")
         return self.speicherantwort
+
+    def frage_text(self, titel, text="", groesse=None):
+        self.textfragen.append((text, groesse))
+        return self.texte.pop(0)
 
     def frage_ziel(self, vorschlag):
         self.vorschlag = vorschlag
