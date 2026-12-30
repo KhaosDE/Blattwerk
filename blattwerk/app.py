@@ -39,6 +39,10 @@ def main(argumente=None):
     parser.add_argument("dateien", nargs="*")
     parser.add_argument("--startzeit", metavar="ERGEBNIS",
                         help="Startzeit in diese Datei schreiben und beenden")
+    parser.add_argument("--selbsttest", metavar="ERGEBNIS",
+                        help="Version in diese Datei schreiben und beenden")
+    parser.add_argument("--update-einspielen", metavar="PROGRAMMORDNER", type=Path,
+                        help="nur intern: Programmdateien dort durch diese Fassung ersetzen")
     optionen = parser.parse_args(argumente)
     pfade = [os.path.abspath(p) for p in optionen.dateien]
 
@@ -52,9 +56,17 @@ def main(argumente=None):
                         QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(uebersetzer)
 
+    if optionen.selbsttest:
+        from blattwerk.update import selbsttest
+        selbsttest(optionen.selbsttest)
+        return 0
     ordner = datenordner()
+    if optionen.update_einspielen:
+        return _spiele_update_ein(optionen.update_einspielen, ordner, pfade)
+
     instanz = Instanz(ordner, app)
-    if not optionen.startzeit and not instanz.werde_erste() and instanz.sende(pfade):
+    erste = bool(optionen.startzeit) or instanz.werde_erste()
+    if not erste and instanz.sende(pfade):
         return 0
 
     fenster = Hauptfenster(QSettings(str(ordner / "einstellungen.ini"),
@@ -80,4 +92,19 @@ def main(argumente=None):
         fenster.oeffne_spaeter(pfade)
     else:
         QTimer.singleShot(0, fenster, gestartet)
+    if erste and getattr(sys, "frozen", False):
+        QTimer.singleShot(5000, fenster, fenster.raeume_update_auf)
     return app.exec()
+
+
+def _spiele_update_ein(programmordner, datenordner, dateien):
+    from blattwerk.update import PROGRAMM, UpdateFehler, spiele_ein, starte
+
+    try:
+        spiele_ein(programmordner, datenordner / "instanz.lock")
+        ergebnis = 0
+    except UpdateFehler as fehler:
+        QMessageBox.warning(None, "Blattwerk", str(fehler))
+        ergebnis = 1
+    starte([programmordner / PROGRAMM, "--", *dateien], programmordner)
+    return ergebnis

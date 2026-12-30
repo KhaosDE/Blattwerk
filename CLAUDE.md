@@ -23,5 +23,6 @@ python -m pytest -q
 ## Projektregeln
 
 - Gebaut wird nur, was in `IDEEN.md` auf `Status: bereit` steht, ein Schritt pro Sitzung, auf einem Zweig mit Pull Request nach `main`. Zusammenführen macht Tobi.
+- Das Repository ist öffentlich. Jede Änderung am Programm bekommt eine neue `__version__` in `blattwerk/__init__.py`; nach dem Zusammenführen veröffentlicht der Workflow sie als Update.
 - Die festen Regeln in `docs/entscheidungen.md` gelten immer.
 - Test-PDFs werden in `tests/pdfs.py` erzeugt. Keine echten Dokumente im Repository.

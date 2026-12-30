@@ -36,3 +36,33 @@ jobs:
           name: Blattwerk-Windows
           path: dist/Blattwerk
           if-no-files-found: error
+          include-hidden-files: true
+
+  # Nach dem Zusammenführen: neue Versionsnummer in blattwerk/__init__.py = neue Fassung,
+  # die Blattwerk über „Nach Update suchen“ findet.
+  veroeffentlichen:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fassung veröffentlichen
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' blattwerk/__init__.py)
+          test -n "$version"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Version $version ist schon veröffentlicht." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh run download "$GITHUB_RUN_ID" --name Blattwerk-Windows --dir paket
+          (cd paket && zip -qr ../Blattwerk-Windows.zip .)
+          gh release create "v$version" Blattwerk-Windows.zip --target "$GITHUB_SHA" \
+            --title "Blattwerk $version" --notes "Änderungen: siehe SITZUNGEN.md"
+          echo "Version $version veröffentlicht." >> "$GITHUB_STEP_SUMMARY"

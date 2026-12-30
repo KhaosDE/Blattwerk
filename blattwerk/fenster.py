@@ -130,7 +130,9 @@ class Hauptfenster(QMainWindow):
         ansicht.addActions([self.vorschau, self.breite, self.ganz, hundert])
         ansicht.addSeparator()
         ansicht.addAction(suchen)
-        self.menuBar().addMenu("&Hilfe").addAction(a("Über Blattwerk", self._ueber))
+        hilfe = self.menuBar().addMenu("&Hilfe")
+        hilfe.addAction(a("Nach Update suchen …", self.suche_update))
+        hilfe.addAction(a("Über Blattwerk", self._ueber))
 
         self.seitenfeld = QSpinBox()
         self.seitenfeld.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
@@ -398,6 +400,82 @@ class Hauptfenster(QMainWindow):
         finally:
             anzeige.close()
 
+    # --- Update ----------------------------------------------------------------
+
+    def informiere(self, text):
+        QMessageBox.information(self, "Blattwerk", text)
+
+    def frage_update(self, fassung):
+        frage = QMessageBox(QMessageBox.Icon.Question, "Update",
+                            f"Blattwerk {fassung.version} ist verfügbar, "
+                            f"installiert ist {__version__}.", parent=self)
+        frage.setInformativeText(f"Jetzt laden ({fassung.groesse / 1e6:.0f} MB) und einspielen? "
+                                 "Blattwerk startet danach neu und öffnet deine Reiter wieder.")
+        ja = frage.addButton("Update einspielen", QMessageBox.ButtonRole.AcceptRole)
+        frage.addButton("Später", QMessageBox.ButtonRole.RejectRole)
+        frage.exec()
+        return frage.clickedButton() is ja
+
+    def suche_update(self):
+        from blattwerk import update
+
+        ordner = update.programmordner()
+        if ordner is None:
+            self.informiere("Updates gibt es nur für die gebaute Windows-Fassung.")
+            return
+        self._beschaeftigt = True
+        anzeige = QProgressDialog("GitHub wird nach einer neuen Fassung gefragt …",
+                                  "Abbrechen", 0, 0, self)
+        anzeige.setWindowTitle("Update")
+        anzeige.setWindowModality(Qt.WindowModality.ApplicationModal)
+        anzeige.setAutoClose(False)
+        anzeige.setAutoReset(False)
+
+        def fortschritt(da, alle):
+            if alle > 0:
+                anzeige.setMaximum(100)
+                anzeige.setValue(da * 100 // alle)
+            else:  # Entpacken und Probestart
+                anzeige.setMaximum(0)
+                anzeige.setLabelText("Update wird entpackt und geprüft …")
+                anzeige.setCancelButton(None)
+            return not anzeige.wasCanceled()
+
+        try:
+            anzeige.show()
+            fassung = update.suche()
+            if anzeige.wasCanceled():
+                return
+            anzeige.hide()
+            if fassung is None:
+                self.informiere(f"Blattwerk {__version__} ist aktuell.")
+                return
+            if not self.frage_update(fassung):
+                return
+            anzeige.reset()
+            anzeige.setLabelText(f"Blattwerk {fassung.version} wird geladen …")
+            anzeige.show()
+            update.bereite_vor(fassung, ordner, fortschritt)
+            update.uebergib(ordner, [self.reiter.widget(i).pfad
+                                     for i in range(self.reiter.count())])
+        except update.Abgebrochen:
+            return
+        except update.UpdateFehler as fehler:
+            anzeige.hide()
+            self.melde(str(fehler))
+            return
+        finally:
+            anzeige.close()
+            anzeige.deleteLater()
+            self._beschaeftigt = False
+        self.close()
+
+    def raeume_update_auf(self):
+        from blattwerk import update
+
+        if not self._beschaeftigt:
+            update.raeume_auf(update.programmordner())
+
     # --- Bedienung -------------------------------------------------------------
 
     def _blaettere(self, schritt):
@@ -479,4 +557,4 @@ class Hauptfenster(QMainWindow):
         QMessageBox.about(self, "Über Blattwerk",
                           f"Blattwerk {__version__}\n\nStartzeit dieser Sitzung: {zeit}\n\n"
                           "Anzeige: Qt PDF (PDFium), Formularfelder: pypdf\n"
-                          "Kein Konto, keine Internetverbindung.")
+                          "Kein Konto. Internet nur, wenn du nach einem Update suchst.")

@@ -1,16 +1,22 @@
 # Blattwerk
 
-PDF-Programm für Windows 11. Kein Konto, keine Internetverbindung. Version 0.1.0 liest und druckt PDFs; ändern kann sie noch nichts.
+PDF-Programm für Windows 11. Kein Konto; ins Internet geht es nur, wenn du nach einem Update suchst. Version 0.2.0 liest und druckt PDFs; ändern kann sie noch nichts.
 
 ## Einrichtung auf Windows 11
 
-1. Auf GitHub im Repository **Actions** → **Windows-Fassung** öffnen und den obersten Lauf mit grünem Haken anklicken.
-2. Unten auf der Seite unter **Artifacts** auf **Blattwerk-Windows** klicken. Es wird eine ZIP-Datei geladen. Dafür musst du bei GitHub angemeldet sein; GitHub löscht den Download nach einiger Zeit (voreingestellt 90 Tage).
+1. Die [neueste Fassung](https://github.com/KhaosDE/Blattwerk/releases/latest) öffnen.
+2. Unter **Assets** auf **Blattwerk-Windows.zip** klicken.
 3. Rechtsklick auf die ZIP-Datei → **Eigenschaften**. Steht unten **Zulassen**, Haken setzen und mit **OK** bestätigen.
-4. Im Explorer in die Adresszeile `%LOCALAPPDATA%\Programs` eingeben. Dort einen Ordner `Blattwerk` anlegen und den **ganzen** Inhalt der ZIP-Datei hineinkopieren. `Blattwerk.exe` läuft nur zusammen mit dem Ordner `_internal`.
+4. Einen festen Ordner für das Programm anlegen, zum Beispiel `%LOCALAPPDATA%\Programs\Blattwerk`, und den **ganzen** Inhalt der ZIP-Datei hineinkopieren. `Blattwerk.exe` läuft nur zusammen mit dem Ordner `_internal`.
 5. `Blattwerk.exe` doppelklicken.
 
-Neue Fassung: Blattwerk schließen, Inhalt des Ordners löschen, neuen Inhalt hineinkopieren. Einstellungen bleiben erhalten, sie liegen in `%LOCALAPPDATA%\Blattwerk`.
+Einstellungen liegen in `%LOCALAPPDATA%\Blattwerk`.
+
+## Update
+
+**Hilfe → Nach Update suchen …** Blattwerk fragt bei GitHub nach, lädt die neue Fassung nach Rückfrage, prüft sie, startet neu und öffnet deine Reiter wieder. Startet die neue Fassung auf deinem PC nicht, bleibt die alte.
+
+Startet Blattwerk nach einem Stromausfall mitten im Update nicht mehr: Im Programmordner liegen die alten Dateien unter `_update\alt`; von dort `Blattwerk.exe` und `_internal` zurückkopieren.
 
 ### Wenn Windows den Start verhindert
 
@@ -22,7 +28,7 @@ Blattwerk ist nicht signiert.
 ## Als Standard-App für PDF wählen
 
 1. Rechtsklick auf eine beliebige PDF-Datei → **Öffnen mit** → **Andere App auswählen**.
-2. Steht Blattwerk nicht in der Liste: nach unten blättern, **App auf dem PC auswählen** und `%LOCALAPPDATA%\Programs\Blattwerk\Blattwerk.exe` angeben.
+2. Steht Blattwerk nicht in der Liste: nach unten blättern, **App auf dem PC auswählen** und `Blattwerk.exe` in deinem Programmordner angeben.
 3. Blattwerk markieren und **Immer** wählen.
 
 Die Beschriftungen können je nach Windows-Version leicht abweichen.
