@@ -19,6 +19,16 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Auslieferung als Programmordner, weil eine Einzeldatei sich bei jedem Start entpackt und langsamer startet.
 - Gebaut wird die Windows-Fassung über GitHub Actions, weil Cloud-Sitzungen unter Linux laufen.
 
+### Beim Bau von Schritt 1 festgelegt (30.12.2026)
+
+- Eigene Seitenansicht statt der fertigen Qt-Komponente `QPdfView`: Diese zeigt keine Stempel und Anmerkungen.
+- Qt PDF zeichnet Formularfelder nicht. Blattwerk erzeugt deshalb nur im Arbeitsspeicher eine Kopie, in der die Felder als Stempel gelten (pypdf). Die Datei auf der Platte bleibt unberührt. Schritt 4 muss mit den echten Feldern der Datei arbeiten, nicht mit dieser Kopie. Felder ohne gespeichertes Aussehen (`/AP`) bleiben unsichtbar.
+- PDFs werden ganz in den Speicher gelesen, damit Windows die Datei nicht sperrt, solange sie angezeigt wird.
+- Suche fragt Qt seitenweise ab, weil `QPdfSearchModel` von selbst nur etwa zehn Seiten je Sekunde schafft.
+- Weblinks: nur `http`, `https` und `mailto`, nach Rückfrage. Andere Ziele (Dateien, Programme) werden nie geöffnet.
+- Druck: Originalgröße, zu große Seiten auf den bedruckbaren Bereich verkleinert, Querseiten gedreht.
+- Pakete `PySide6_Essentials` und `PySide6_Pdf` statt `PySide6`: spart den mitgelieferten Browser. Versionen sind festgeschrieben.
+
 ## Bekannte Hürden auf dem Ziel-PC
 
 - Smart App Control kann nicht signierte Programme blockieren; Zustand auf dem PC noch nicht abgelesen. Nicht zum Abschalten raten.
