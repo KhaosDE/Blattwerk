@@ -4,14 +4,6 @@ Nur offene Ideen. Gebaut wird nur, was auf `Status: bereit` steht; neue Einfäll
 
 Am 30.12.2026 hat Tobi alle fünf Schritte freigegeben. Reihenfolge: von oben nach unten, ein Schritt pro Sitzung. Der nächste Schritt beginnt erst, wenn der vorige in `main` ist. Die festen Regeln in `docs/entscheidungen.md` gelten für jede Idee.
 
-## Schritt 2: Seiten ordnen
-Status: bereit
-
-- PDFs zusammenfügen und trennen; Seiten drehen, löschen, verschieben; rückgängig machen.
-- Sicheres Speichern nach den festen Regeln, dazu „Speichern unter“.
-
-Fertig, wenn: Tests Seitenzahl, Reihenfolge und Drehung bestätigen und ein abgebrochenes Speichern das Original nachweislich nicht verändert. Verhindert Windows das Speichern (überwachter Ordnerzugriff), erscheint eine verständliche Meldung und die Änderungen bleiben im Programm erhalten.
-
 ## Schritt 3: Markieren und Notizen
 Status: bereit
 

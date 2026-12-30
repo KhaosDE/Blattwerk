@@ -187,7 +187,7 @@ def test_vorschau(fenster, text_pdf, warte):
     fenster.oeffne(text_pdf)
     vorschau = fenster.aktuell().vorschau
     warte(lambda: vorschau._modell._bilder and not vorschau._modell._laufend)
-    seite = vorschau._modell._bilder[0].toImage()
+    seite = vorschau._modell._bilder[vorschau._modell._schluessel[0]].toImage()
     assert any(seite.pixelColor(x, y).lightness() < 200
                for x in range(seite.width()) for y in range(seite.height()))
     fenster.vorschau.setChecked(False)

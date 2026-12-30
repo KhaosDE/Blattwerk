@@ -30,6 +30,15 @@ def warte(bedingung, was, frist=30):
         time.sleep(0.05)
 
 
+def steht_in(liste, *namen):
+    """Windows sperrt die Einstellungen kurz, während Blattwerk sie schreibt."""
+    try:
+        text = liste.read_text(encoding="utf-8")
+    except (FileNotFoundError, PermissionError):
+        return False
+    return all(n in text for n in namen)
+
+
 def pruefe_update(gebaut, ordner, datei):
     """Spielt die gebaute Fassung über eine laufende Installation ein."""
     ziel = ordner / "Programm mit Leerzeichen"
@@ -62,7 +71,7 @@ def pruefe_update(gebaut, ordner, datei):
     if einspieler.wait(90) != 0:
         sys.exit("FEHLER: Einspielen gescheitert")
     liste = daten / "einstellungen.ini"
-    warte(lambda: liste.exists() and datei.name in liste.read_text(encoding="utf-8"),
+    warte(lambda: steht_in(liste, datei.name),
           "Neustart nach dem Update mit geöffneter Datei")
     try:
         if not (ziel / "_internal" / "marke.txt").exists():
@@ -110,9 +119,8 @@ def main():
             warte(lambda: sum(p.poll() is None for p in [erstes, *weitere]) == 1,
                   "Weiterreichen an das laufende Fenster")
             liste = ordner / "daten" / "einstellungen.ini"
-            warte(lambda: liste.exists() and all(
-                d.name in liste.read_text(encoding="utf-8") for d in (kurz, lang, formular)),
-                "Öffnen aller drei Dateien im laufenden Fenster")
+            warte(lambda: steht_in(liste, kurz.name, lang.name, formular.name),
+                  "Öffnen aller drei Dateien im laufenden Fenster")
         finally:
             for p in [erstes, *weitere]:
                 p.kill()

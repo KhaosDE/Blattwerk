@@ -60,12 +60,10 @@ class Seitenansicht(QAbstractScrollArea):
         self._zeichner.setDocument(dokument)
         self._zeichner.pageRendered.connect(self._bild_fertig)
 
-        self._links = QPdfLinkModel(self)
-        self._links.setDocument(dokument)
-
-        self._suche = QPdfSearchModel(self)
-        self._suche.setDocument(dokument)
+        self._links = self._suche = None
+        self._verbinde_modelle()
         self._suchseite = 0
+        self._springt = True
         self._suchtakt = QTimer(self)  # Abstand 0: läuft, sobald das Fenster nichts zu tun hat
         self._suchtakt.timeout.connect(self._suche_weiter)
         self.treffer = []
@@ -77,6 +75,31 @@ class Seitenansicht(QAbstractScrollArea):
         self.viewport().setMouseTracking(True)
         self.verticalScrollBar().valueChanged.connect(self._gerollt)
         self._anordnen()
+
+    def _verbinde_modelle(self):
+        for altes in (self._links, self._suche):
+            if altes is not None:
+                altes.setDocument(None)
+                altes.deleteLater()
+        self._links = QPdfLinkModel(self)
+        self._links.setDocument(self.dokument)
+        self._suche = QPdfSearchModel(self)
+        self._suche.setDocument(self.dokument)
+
+    def setze_dokument(self, dokument, seite):
+        """Zeigt nach einer Änderung den neuen Stand; Zoom und Suchtext bleiben."""
+        text = self.suchtext()
+        self.dokument = dokument
+        self._zeichner.setDocument(dokument)
+        self._verbinde_modelle()
+        self._groessen = [dokument.pagePointSize(i) for i in range(dokument.pageCount())]
+        self._bilder.clear()
+        self._belegt = 0
+        self._laufend.clear()
+        self._seite = min(self._seite, self.seitenzahl() - 1)
+        self._anordnen()
+        self.gehe_zu(seite)
+        self.suche(text, springe=False)
 
     # --- Anordnung ---------------------------------------------------------
 
@@ -306,7 +329,8 @@ class Seitenansicht(QAbstractScrollArea):
 
     # --- Suche -------------------------------------------------------------
 
-    def suche(self, text):
+    def suche(self, text, springe=True):
+        self._springt = springe
         self.treffer, self.treffer_nr = [], -1
         self._suchseite = 0
         self.sucht = bool(text)
@@ -335,7 +359,10 @@ class Seitenansicht(QAbstractScrollArea):
         self.sucht = False
         if self.treffer:
             ab_hier = (i for i, t in enumerate(self.treffer) if t[0] >= self._seite)
-            self._springe(next(ab_hier, 0))
+            self.treffer_nr = next(ab_hier, 0)
+            if self._springt:
+                self._springe(self.treffer_nr)
+            self.viewport().update()
         self.suche_geaendert.emit()
 
     def naechster_treffer(self, schritt=1):
