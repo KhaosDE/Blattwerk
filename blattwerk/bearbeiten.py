@@ -103,18 +103,31 @@ class Bearbeitung:
 
     def merke_an(self, platz, neue, statt=None):
         """Fügt eine Anmerkung hinzu, bei „statt“ anstelle einer anderen."""
-        s = self._ohne(platz, statt)
-        self._setze_seite(platz, anmerkungen=(*s.anmerkungen, neue), geloescht=s.geloescht)
+        s = self.seiten[platz]
+        alte = next((a for a in s.anmerkungen if a.kennung == statt), None)
+        if isinstance(statt, int):
+            neue = neue._replace(statt=statt)
+        elif alte:
+            neue = neue._replace(statt=alte.statt)
+        self._setze_seite(platz, anmerkungen=(
+            *(a for a in s.anmerkungen if a is not alte), neue))
 
     def loesche_anmerkung(self, platz, kennung):
-        s = self._ohne(platz, kennung)
-        self._setze_seite(platz, anmerkungen=s.anmerkungen, geloescht=s.geloescht)
-
-    def _ohne(self, platz, kennung):
         s = self.seiten[platz]
-        if isinstance(kennung, int):
-            return s._replace(geloescht=(*s.geloescht, kennung))
-        return s._replace(anmerkungen=tuple(a for a in s.anmerkungen if a.kennung != kennung))
+        aus_datei = kennung
+        if not isinstance(kennung, int):
+            aus_datei = next(a.statt for a in s.anmerkungen if a.kennung == kennung)
+        self._setze_seite(
+            platz, anmerkungen=tuple(a for a in s.anmerkungen if a.kennung != kennung),
+            geloescht=s.geloescht if aus_datei < 0 else (*s.geloescht, aus_datei))
+
+    def antworten(self, platz, kennung):
+        """Zahl der Antworten, die mit dieser Anmerkung verschwinden würden."""
+        s = self.seiten[platz]
+        nr = kennung if isinstance(kennung, int) else next(
+            a.statt for a in s.anmerkungen if a.kennung == kennung)
+        vorhandene = anmerkungen.lies(_gelesene_seite(self.quellen[s.quelle], s.nr))
+        return sum(a.antworten for a in vorhandene if a.nr == nr)
 
     def lage(self, platz, anzeigegroesse):
         """Umrechnung zwischen Anzeige und PDF für diese Seite."""
@@ -128,7 +141,8 @@ class Bearbeitung:
         s = self.seiten[platz]
         vorhandene = _sicher(lambda: anmerkungen.lies(
             _gelesene_seite(self.quellen[s.quelle], s.nr)))
-        return ([(a.nr, a) for a in vorhandene if a.nr not in s.geloescht]
+        weg = {*s.geloescht, *(a.statt for a in s.anmerkungen)}
+        return ([(a.nr, a) for a in vorhandene if a.nr not in weg]
                 + [(a.kennung, a) for a in s.anmerkungen])
 
     def rueckgaengig(self):
@@ -251,15 +265,19 @@ def baue(quellen, seiten, anzeige=False, auszug=False):
 
 def _baue(quellen, seiten, anzeige, auszug):
     erste, art = _leser(quellen[0])
+    if anzeige:  # Beschreibung für Vorleseprogramme: oft sehr groß, hier unnötig
+        erste.root_object.pop("/StructTreeRoot", None)
     w = PdfWriter(clone_from=erste)
     alle = {(0, n): s for n, s in enumerate(_eigene_seiten(w))}
     for q in sorted({s.quelle for s in seiten} - {0}):
         vorher = len(w.pages)
-        leser = _leser(quellen[q])[0]
+        leser = _mit_eigenen_seiten(_leser(quellen[q])[0])
         dortige = list(leser.pages)
         for s in seiten:  # vor dem Übernehmen, danach stimmen die Nummern nicht mehr
-            if s.quelle == q and s.geloescht:
-                anmerkungen.entferne(dortige[s.nr], s.geloescht)
+            if s.quelle == q:
+                anmerkungen.benenne(dortige[s.nr], s.anmerkungen)
+                if s.geloescht:
+                    anmerkungen.entferne(dortige[s.nr], s.geloescht)
         _trenne_namen(w, leser)
         w.append(leser)
         _uebernimm_ebenen(w, leser)
@@ -267,8 +285,10 @@ def _baue(quellen, seiten, anzeige, auszug):
 
     gewaehlt = [alle[s.quelle, s.nr] for s in seiten]
     for seite, angabe in zip(gewaehlt, seiten, strict=True):
-        if angabe.quelle == 0 and angabe.geloescht:
-            _entferne_anmerkungen(w, seite, angabe.geloescht, gewaehlt)
+        if angabe.quelle == 0:
+            anmerkungen.benenne(seite, angabe.anmerkungen)
+            if angabe.geloescht:
+                _entferne_anmerkungen(w, seite, angabe.geloescht, gewaehlt)
         anmerkungen.schreibe(w, seite, angabe.anmerkungen)
     behalten = {(s.quelle, s.nr) for s in seiten}
     entfernt = [s for platz, s in alle.items() if platz not in behalten]
@@ -303,10 +323,47 @@ def _baue(quellen, seiten, anzeige, auszug):
 def _entferne_anmerkungen(w, seite, nummern, alle_seiten):
     entfernt = anmerkungen.entferne(seite, nummern)
     noch_da = {getattr(v, "idnum", None) for s in alle_seiten for v in _hole(s, "/Annots", [])}
+    weg = {v.idnum for v in entfernt} - noch_da
+    if weg and "/StructTreeRoot" in w.root_object:
+        _entferne_beschreibungen(w, weg)
     for verweis in entfernt:
-        # auch die Textbeschreibung der Datei kann noch darauf zeigen
-        if verweis.idnum not in noch_da:
+        if verweis.idnum in weg:
             w._replace_object(verweis, NullObject())
+
+
+def _entferne_beschreibungen(w, nummern):
+    """Die Beschreibung für Vorleseprogramme kann den Text der Anmerkung wiederholen."""
+    def zeigt_darauf(kind):
+        if getattr(kind, "idnum", None) in nummern:
+            return True
+        kind = kind.get_object()
+        return (isinstance(kind, DictionaryObject)
+                and getattr(kind.get("/Obj"), "idnum", None) in nummern)
+
+    for element in w._objects:
+        if not isinstance(element, DictionaryObject) or "/K" not in element:
+            continue
+        kinder = _hole(element, "/K")
+        kinder = (list(list.__iter__(kinder)) if isinstance(kinder, ArrayObject)
+                  else [element.raw_get("/K")])
+        bleibend = [k for k in kinder if not zeigt_darauf(k)]
+        if len(bleibend) < len(kinder):
+            element[NameObject("/K")] = ArrayObject(bleibend)
+            for text in ("/Alt", "/ActualText", "/E", "/T"):
+                element.pop(text, None)
+
+
+def _mit_eigenen_seiten(leser):
+    """pypdf verliert beim Einfügen Anmerkungen, wenn eine Seite mehrfach geführt wird."""
+    nummern = [s.indirect_reference.idnum for s in leser.pages]
+    if len(set(nummern)) == len(nummern):
+        return leser
+    w = PdfWriter(clone_from=leser)
+    _ordne(w, _eigene_seiten(w))
+    ausgabe = io.BytesIO()
+    w.write(ausgabe)
+    ausgabe.seek(0)
+    return PdfReader(ausgabe)
 
 
 def _eigene_seiten(w):

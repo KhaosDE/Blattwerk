@@ -54,7 +54,7 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Anmerkungen stehen in der Seitenliste von Schritt 2. Rückgängig, Speichern und Sicherungskopie gelten damit ohne eigenen Weg.
 - Kein Verfassername in den Anmerkungen; gespeichert werden nur Text, Zeitpunkt und eine zufällige Kennung.
 - Freier Text nutzt die eingebaute Schrift Helvetica mit westeuropäischen Zeichen. Andere Zeichen (Emojis, polnische oder griechische Buchstaben) meldet Blattwerk; in Notizen gehen sie.
-- Kommentare anderer Programme lassen sich löschen, samt Sprechblase und Antworten, aber nicht bearbeiten. Gesperrte bleiben. Links, Formularfelder und Anhänge gelten nicht als Kommentare.
+- Kommentare anderer Programme lassen sich löschen, samt Sprechblase und Antworten (nach Rückfrage), aber nicht bearbeiten. Beim Bearbeiten eigener Notizen bleiben Antworten anderer erhalten. Gesperrte bleiben. Links, Formularfelder und Anhänge gelten nicht als Kommentare.
 - Eine Markierung reicht nur über eine Seite. Auf Scans ohne Text geht sie erst nach der Texterkennung (Schritt 5).
 
 ## Bekannte Hürden auf dem Ziel-PC

@@ -70,6 +70,10 @@ class TestFenster(Hauptfenster):
         self.fragen.append("besitzer")
         return self.ja
 
+    def frage_antworten(self, anzahl):
+        self.fragen.append(f"antworten {anzahl}")
+        return self.ja
+
     def frage_schutz_entfaellt(self, name):
         self.fragen.append("schutz")
         return self.ja

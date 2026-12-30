@@ -35,6 +35,7 @@ class Anmerkung(NamedTuple):
     groesse: float = 12
     kennung: str = ""
     zeit: str = ""
+    statt: int = -1  # Nummer der Anmerkung aus der Datei, deren neue Fassung dies ist
 
 
 def neue(art, ecken, text="", groesse=12):
@@ -51,6 +52,7 @@ class Vorhanden(NamedTuple):
     text: str
     groesse: float
     eigen: bool
+    antworten: int
 
 
 class Lage:
@@ -63,7 +65,7 @@ class Lage:
         self.x1 = min(max(rahmen.left, rahmen.right), max(aussen.left, aussen.right))
         self.y0 = max(min(rahmen.bottom, rahmen.top), min(aussen.bottom, aussen.top))
         self.y1 = min(max(rahmen.bottom, rahmen.top), max(aussen.bottom, aussen.top))
-        self.drehung = (int(seite.rotation) + drehung) % 360
+        self.drehung = (round(int(seite.rotation) / 90) * 90 + drehung) % 360
         breite = self.y1 - self.y0 if self.drehung % 180 else self.x1 - self.x0
         self.masstab = anzeigegroesse.width() / breite if breite else 1
 
@@ -115,9 +117,9 @@ def umbrich(text, groesse, platz):
     """Zeilen, die in „platz“ passen; bricht an Leerzeichen, notfalls mitten im Wort."""
     zeilen = []
     for absatz in text.replace("\t", "    ").split("\n"):
-        zeile = ""
+        zeile = None
         for wort in absatz.split(" "):
-            probe = f"{zeile} {wort}" if zeile else wort
+            probe = wort if zeile is None else f"{zeile} {wort}"
             if zeile and _breite(probe, groesse) > platz:
                 zeilen.append(zeile)
                 probe = wort
@@ -218,6 +220,8 @@ def schreibe(w, seite, anmerkungen):
     if not anmerkungen:
         return
     liste = ArrayObject(_verweise(seite))
+    vorhandene = {str(_wert(v.get_object(), "/NM")): v.get_object() for v in liste
+                  if isinstance(v.get_object(), DictionaryObject)}
     for a in anmerkungen:
         aussehen = {MARKIERUNG: _markierung, NOTIZ: _notiz, TEXT: _freitext}[a.art](w, a)
         eintrag = DictionaryObject({
@@ -238,7 +242,12 @@ def schreibe(w, seite, anmerkungen):
             eintrag[NameObject("/BS")] = DictionaryObject({NameObject("/W"): NumberObject(0)})
         else:
             eintrag[NameObject("/C")] = _zahlen(*GELB)
-        liste.append(w._add_object(eintrag))
+        if a.kennung in vorhandene:  # dasselbe Objekt, damit Antworten daran hängen bleiben
+            vorhandene[a.kennung].update(eintrag)
+            for veraltet in ("/RC", "/DS"):
+                vorhandene[a.kennung].pop(veraltet, None)
+        else:
+            liste.append(w._add_object(eintrag))
     seite[NameObject("/Annots")] = liste
 
 
@@ -260,7 +269,9 @@ def _wert(woerterbuch, schluessel):
 def lies(seite):
     """Die löschbaren Anmerkungen einer Seite der geöffneten Datei."""
     gefunden = []
-    for nr, verweis in enumerate(_verweise(seite)):
+    alle = _verweise(seite)
+    bezuege = [_nummer(v, "/IRT") for v in alle]
+    for nr, verweis in enumerate(alle):
         try:
             a = verweis.get_object()
             art = str(_wert(a, "/Subtype"))
@@ -276,7 +287,8 @@ def lies(seite):
             if eigen and art in (NOTIZ, TEXT):
                 ecken = (_gedrehte_ecken(a, ecken[0]),)
             gefunden.append(Vorhanden(nr, art, ecken, str(_wert(a, "/Contents") or ""),
-                                      _schriftgroesse(a), eigen))
+                                      _schriftgroesse(a), eigen,
+                                      bezuege.count(getattr(verweis, "idnum", -1))))
         except (TypeError, ValueError, AttributeError, KeyError):
             continue  # fehlerhafte Anmerkung: anzeigen ja, bearbeiten nein
     return gefunden
@@ -298,22 +310,34 @@ def _schriftgroesse(a):
         return 12
 
 
+def _nummer(eintrag, schluessel):
+    """Objektnummer, auf die ein Eintrag verweist."""
+    eintrag = eintrag.get_object()
+    roh = eintrag.get(schluessel) if isinstance(eintrag, DictionaryObject) else None
+    return getattr(roh, "idnum", None)
+
+
+def benenne(seite, neue_fassungen):
+    """Merkt an der alten Anmerkung vor, welche neue sie ersetzt; siehe „schreibe“."""
+    alle = _verweise(seite)
+    for a in neue_fassungen:
+        if 0 <= a.statt < len(alle):
+            alle[a.statt].get_object()[NameObject("/NM")] = TextStringObject(a.kennung)
+
+
 def entferne(seite, nummern):
     """Nimmt Anmerkungen samt Sprechblase und Antworten von der Seite. Gibt die Verweise
     auf das Entfernte zurück."""
     alle = _verweise(seite)
     weg = {n for n in nummern if n < len(alle)}
 
-    def ziel(eintrag, schluessel):
-        eintrag = eintrag.get_object()
-        roh = eintrag.get(schluessel) if isinstance(eintrag, DictionaryObject) else None
-        return getattr(roh, "idnum", None)
-
     wuchs = True
     while wuchs:
         nummern_weg = {getattr(alle[n], "idnum", None) for n in weg} - {None}
+        blasen = {_nummer(alle[n], "/Popup") for n in weg} - {None}
         dazu = {n for n, e in enumerate(alle) if n not in weg and (
-            ziel(e, "/IRT") in nummern_weg or ziel(e, "/Parent") in nummern_weg)}
+            _nummer(e, "/IRT") in nummern_weg or _nummer(e, "/Parent") in nummern_weg
+            or getattr(e, "idnum", None) in blasen)}
         wuchs = bool(dazu)
         weg |= dazu
     seite[NameObject("/Annots")] = ArrayObject(e for n, e in enumerate(alle) if n not in weg)

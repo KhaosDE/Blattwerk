@@ -517,9 +517,10 @@ class Seitenansicht(QAbstractScrollArea):
         return None
 
     def mousePressEvent(self, ereignis):
+        if ereignis.button() != Qt.MouseButton.LeftButton:
+            return
         self._druckpunkt = ereignis.position()
-        links = ereignis.button() == Qt.MouseButton.LeftButton
-        if links and self.werkzeug == "markieren" and (stelle := self._stelle(self._druckpunkt)):
+        if self.werkzeug == "markieren" and (stelle := self._stelle(self._druckpunkt)):
             self._auswahl = (*stelle, [])
 
     def mouseMoveEvent(self, ereignis):
@@ -532,10 +533,10 @@ class Seitenansicht(QAbstractScrollArea):
             self._zeige_zeiger(ereignis.position())
 
     def mouseReleaseEvent(self, ereignis):
+        if ereignis.button() != Qt.MouseButton.LeftButton:
+            return
         start, self._druckpunkt = self._druckpunkt, None
         if self._auswahl:
-            if ereignis.button() != Qt.MouseButton.LeftButton:
-                return
             (nr, von, _), self._auswahl = self._auswahl, None
             self.viewport().update()
             if (ereignis.position() - start).manhattanLength() > 6:
@@ -545,7 +546,7 @@ class Seitenansicht(QAbstractScrollArea):
                 else:
                     self.kein_text.emit()
             return
-        if (ereignis.button() != Qt.MouseButton.LeftButton or start is None
+        if (start is None
                 or (ereignis.position() - start).manhattanLength() > 6):
             return
         if self.werkzeug == "ort":

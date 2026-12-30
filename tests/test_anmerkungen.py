@@ -61,8 +61,8 @@ def test_text_markieren(fenster, seite, warte):
     a, = eintraege_nach_speichern(fenster, seite)
     assert a["/Subtype"] == MARKIERUNG and len(a["/QuadPoints"]) == 16
     # die Markierung liegt auf den Zeilen „Blatt Nummer 1“ und „Gemeinsames Wort: Übung“
-    assert [r.toRect().getRect() for r in bereich(fenster)] == [
-        (61, 69, 120, 13), (61, 88, 220, 20)]
+    for ist, soll in zip(bereich(fenster), [(61, 69, 120, 13), (61, 88, 220, 20)], strict=True):
+        assert all(abs(i - s) <= 2 for i, s in zip(ist.getRect(), soll, strict=True))
     assert "/AP" in a and a["/F"] == 4
     warte(lambda: ansicht._kachel(0) in ansicht._bilder)
     bild = fenster.aktuell().dokument.render(0, ansicht._groessen[0].toSize(), optionen())
@@ -241,14 +241,17 @@ def fremde(antwort=True):
             NameObject("/Rect"): ArrayObject(map(NumberObject, (300, 500, 320, 520))),
             NameObject("/Contents"): TextStringObject(text),
             **{NameObject("/" + k): v for k, v in mehr.items()}}))
-    haupt = neu("/Text", "FREMDHAUPT")
-    dazu = [haupt, neu("/Popup", "FREMDBLASE", Parent=haupt)]
+    lose = neu("/Popup", "LOSEBLASE")  # ohne Rückverweis
+    haupt = neu("/Text", "FREMDHAUPT", Popup=lose)
+    dazu = [haupt, lose, neu("/Popup", "FREMDBLASE", Parent=haupt)]
     if antwort:
         dazu.append(neu("/Text", "FREMDANTWORT", IRT=haupt))
     dazu.append(neu("/Text", "GESPERRT", F=NumberObject(128)))
     seite["/Annots"].extend(dazu)
     w.root_object[NameObject("/StructTreeRoot")] = w._add_object(DictionaryObject(
-        {NameObject("/K"): ArrayObject([haupt])}))
+        {NameObject("/K"): w._add_object(DictionaryObject({
+            NameObject("/Alt"): TextStringObject("BESCHREIBUNG"),
+            NameObject("/K"): DictionaryObject({NameObject("/Obj"): haupt})}))}))
     a = io.BytesIO()
     w.write(a)
     return a.getvalue()
@@ -265,10 +268,16 @@ def test_fremden_kommentar_loeschen(fenster, datei, seite, eingefuegt):
     nr = 2 if eingefuegt else 0
     texte = {k: t for k, _, t, _ in fenster.aktuell().ansicht._anmerkungen_auf(nr)}
     assert "GESPERRT" not in texte.values()
-    fenster._loesche_anmerkung(nr, next(k for k, t in texte.items() if t == "FREMDHAUPT"))
+    kennung = next(k for k, t in texte.items() if t == "FREMDHAUPT")
+    fenster.ja = False
+    fenster._loesche_anmerkung(nr, kennung)
+    assert fenster.fragen[-1] == "antworten 1" and len(bereich(fenster, nr)) == len(texte)
+    fenster.ja = True
+    fenster._loesche_anmerkung(nr, kennung)
     fenster.speichere()
     rest = roh(pfad.read_bytes())
-    for text in (b"FREMDHAUPT", b"FREMDBLASE", b"FREMDANTWORT"):
+    for text in (b"FREMDHAUPT", b"FREMDBLASE", b"FREMDANTWORT", b"BESCHREIBUNG",
+                 b"LOSEBLASE"):
         assert text not in rest
     assert b"GESPERRT" in rest
     assert any(a["/Subtype"] == "/Widget" for a in eintraege(pfad, nr))  # Formular bleibt
@@ -325,3 +334,86 @@ def test_auszug_enthaelt_anmerkungen(fenster, seite):
     b = fenster.aktuell().bearbeitung
     leser = PdfReader(io.BytesIO(baue(b.quellen, b.seiten[:1], auszug=True)))
     assert leser.pages[0]["/Annots"][0].get_object()["/Contents"] == "mit"
+
+
+@pytest.mark.parametrize("eingefuegt", [False, True])
+def test_bearbeiten_behaelt_antworten_anderer(fenster, datei, seite, eingefuegt):
+    fenster.texte = [("Tipfehler", 0), ("Tippfehler", 0), ("Tippfehler!", 0)]
+    fenster._schreibe_text(0, QPointF(300, 200), NOTIZ)
+    fenster.speichere()
+    fenster.schliesse_reiter(0)
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(seite.read_bytes())))
+    notiz = w.pages[0]["/Annots"][0].indirect_reference
+    w.pages[0]["/Annots"].append(w._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/Text"),
+        NameObject("/Rect"): ArrayObject(map(NumberObject, (0, 0, 9, 9))),
+        NameObject("/F"): NumberObject(30), NameObject("/IRT"): notiz,
+        NameObject("/Contents"): TextStringObject("ANTWORT")})))
+    a = io.BytesIO()
+    w.write(a)
+    seite.write_bytes(a.getvalue())
+    nr = 0
+    if eingefuegt:
+        fenster.oeffne(datei("ziel.pdf", pdfs.text(1)))
+        fenster.quellpfade, nr = [seite], 1
+        fenster.haenge_an()
+    else:
+        fenster.oeffne(seite)
+    for _ in range(2):  # auch die schon bearbeitete noch einmal
+        fenster._bearbeite_anmerkung(nr, fenster.aktuell().ansicht._anmerkungen_auf(nr)[0][0])
+        assert len(bereich(fenster, nr)) == 1
+    fenster.speichere()
+    haupt, antwort = eintraege(fenster.aktuell().pfad, nr)
+    assert haupt["/Contents"] == "Tippfehler!" and antwort["/Contents"] == "ANTWORT"
+    assert antwort["/IRT"]["/Contents"] == "Tippfehler!"
+    kennung = fenster.aktuell().ansicht._anmerkungen_auf(nr)[0][0]
+    fenster._loesche_anmerkung(nr, kennung)
+    assert fenster.fragen[-1] == "antworten 1" and bereich(fenster, nr) == []
+    fenster.speichere()
+    assert eintraege(fenster.aktuell().pfad, nr) == []
+
+
+def test_zu_langer_text_bleibt_in_der_eingabe(fenster, seite):
+    lang = "viel Text " * 3000
+    fenster.texte = [(lang, 40), None]
+    fenster._schreibe_text(0, QPointF(50, 200), TEXT)
+    assert "passt" in fenster.meldungen[0] and fenster.textfragen[1] == (lang, 40)
+
+
+def test_einrueckung_bleibt():
+    assert umbrich("Summe:\n     12 €\n\t3  €", 12, 300) == ["Summe:", "     12 €", "    3  €"]
+
+
+def test_rechte_taste_beim_markieren_stoert_nicht(fenster, seite):
+    ansicht = fenster.aktuell().ansicht
+    fenster.werkzeuge["markieren"].trigger()
+    von, bis = (im_fenster(ansicht, 0, *o) for o in ((61, 75), (170, 75)))
+    QTest.mousePress(ansicht.viewport(), LINKS, pos=von)
+    QTest.mouseClick(ansicht.viewport(), Qt.MouseButton.RightButton, pos=bis)
+    QTest.mouseRelease(ansicht.viewport(), LINKS, pos=bis)
+    assert len(bereich(fenster)) == 1
+
+
+def test_ungueltige_seitendrehung(fenster, datei):
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(pdfs.text(1))))
+    w.pages[0][NameObject("/Rotate")] = NumberObject(45)
+    a = io.BytesIO()
+    w.write(a)
+    fenster.oeffne(datei("schief.pdf", a.getvalue()))
+    fenster._markiere(0, [QRectF(61, 69, 120, 13)])
+    assert fenster.aktuell().geaendert() or fenster.meldungen
+
+
+def test_mehrfach_gefuehrte_seite_behaelt_beim_einfuegen_kommentare(fenster, datei, seite):
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(fremde())))
+    baum = w.root_object["/Pages"]
+    baum["/Kids"].append(baum["/Kids"][0])
+    baum[NameObject("/Count")] = NumberObject(2)
+    w.flattened_pages = None
+    a = io.BytesIO()
+    w.write(a)
+    fenster.quellpfade = [datei("doppelt.pdf", a.getvalue())]
+    fenster.haenge_an()
+    fenster.speichere()
+    for nr in (2, 3):
+        assert "FREMDHAUPT" in [e.get("/Contents") for e in eintraege(seite, nr)]

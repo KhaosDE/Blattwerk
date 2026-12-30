@@ -344,6 +344,12 @@ class Hauptfenster(QMainWindow):
                            "Nach dem Speichern öffnet nur noch dieses Kennwort die Datei. Wer "
                            "bisher das andere benutzt, ist ausgesperrt.", "Trotzdem ändern")
 
+    def frage_antworten(self, anzahl):
+        return self._frage("Anmerkung löschen", "Zu dieser Anmerkung gibt es "
+                           + ("eine Antwort." if anzahl == 1 else f"{anzahl} Antworten."),
+                           "Sie werden mit gelöscht. Blattwerk zeigt Antworten nicht immer an.",
+                           "Alles löschen")
+
     def frage_schutz_entfaellt(self, name):
         return self._frage("Kennwortschutz", f"„{name}“ ist geschützt.",
                            "Die eingefügten Seiten wären in dieser PDF ohne diesen Schutz "
@@ -460,32 +466,35 @@ class Hauptfenster(QMainWindow):
                                            textflaeche)
 
         frei = art == TEXT
-        while True:
+        seite = self.aktuell().dokument.pagePointSize(nr)
+        while True:  # nach einer Meldung geht es mit derselben Eingabe weiter
             antwort = self.frage_text("Text auf die Seite schreiben" if frei else "Notiz", text,
                                       groesse if frei else None)
             if antwort is None:
                 return
-            text, neue_groesse = antwort
-            groesse = neue_groesse if frei else groesse
-            fehlend = nicht_darstellbar(text) if frei else ""
-            if not fehlend:
+            text = antwort[0]
+            if not frei:
+                flaeche = QRectF(max(0, min(ort.x(), seite.width() - NOTIZGROESSE)),
+                                 max(0, min(ort.y(), seite.height() - NOTIZGROESSE)),
+                                 NOTIZGROESSE, NOTIZGROESSE)
                 break
-            self.melde("Diese Zeichen lassen sich nicht auf die Seite schreiben: "
-                       f"{' '.join(fehlend)}\nIn einer Notiz geht es.")
-        seite = self.aktuell().dokument.pagePointSize(nr)
-        if frei:
+            groesse = antwort[1]
+            if fehlend := nicht_darstellbar(text):
+                self.melde("Diese Zeichen lassen sich nicht auf die Seite schreiben: "
+                           f"{' '.join(fehlend)}\nIn einer Notiz geht es.")
+                continue
             flaeche = textflaeche(text, groesse, ort, seite)
-            if flaeche.height() > seite.height() or flaeche.width() > seite.width():
-                self.melde("Der Text passt in dieser Größe nicht auf die Seite.")
-                return
-        else:
-            flaeche = QRectF(max(0, min(ort.x(), seite.width() - NOTIZGROESSE)),
-                             max(0, min(ort.y(), seite.height() - NOTIZGROESSE)),
-                             NOTIZGROESSE, NOTIZGROESSE)
+            if flaeche.height() <= seite.height() and flaeche.width() <= seite.width():
+                break
+            self.melde("Der Text passt in dieser Größe nicht auf die Seite. Bitte kürzen oder "
+                       "eine kleinere Schriftgröße wählen.")
         self._aendere(lambda b: b.merke_an(
             nr, neue(art, [b.lage(nr, seite).ecken(flaeche)], text, groesse), statt), "anmerken")
 
     def _loesche_anmerkung(self, nr, kennung):
+        antworten = self.aktuell().bearbeitung.antworten(nr, kennung)
+        if antworten and not self.frage_antworten(antworten):
+            return
         self._aendere(lambda b: b.loesche_anmerkung(nr, kennung), "anmerken")
 
     # --- Seiten ordnen ---------------------------------------------------------
