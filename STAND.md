@@ -15,6 +15,7 @@ Schritt 1 „PDFs lesen“ ist gebaut: Reiter, Blättern, Zoom, Suche, Seitenvor
 
 ## Offen
 
+- Ist nur eine einzelne Seite einer PDF kaputt, meldet Blattwerk die ganze Datei als beschädigt, weil Qt PDF sie so einstuft. Die übrigen Seiten ließen sich nur über eine reparierte Kopie im Speicher zeigen.
 - `CLAUDE.md` enthält noch nicht den Abschnitt „Arbeitsweise“ des Standards KhaosDE, und `.claude/` mit der Notiz-Prüfung fehlt.
 
 ## Nächster Schritt

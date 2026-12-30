@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QInputDialog, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QSpinBox,
@@ -58,6 +58,8 @@ class Hauptfenster(QMainWindow):
         super().__init__()
         self._einstellungen = einstellungen
         self.startzeit = None
+        self._warteschlange = []
+        self._beschaeftigt = False
         self.setWindowTitle("Blattwerk")
         self.resize(1200, 900)
         self.setAcceptDrops(True)
@@ -140,6 +142,7 @@ class Hauptfenster(QMainWindow):
         self.zoomfeld = QComboBox()
         self.zoomfeld.setEditable(True)
         self.zoomfeld.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.zoomfeld.setCompleter(None)  # ergänzt sonst „12“ zu „125 %“
         self.zoomfeld.setAccessibleName("Zoom")
         self.zoomfeld.addItems([f"{z} %" for z in (50, 75, 100, 125, 150, 200, 300, 400)])
         self.zoomfeld.activated.connect(lambda *_: self._zoom_eingegeben())
@@ -213,6 +216,25 @@ class Hauptfenster(QMainWindow):
     def oeffne_alle(self, pfade):
         for pfad in pfade:
             self.oeffne(pfad)
+
+    def oeffne_spaeter(self, pfade):
+        """Für Dateien, die von außen kommen: öffnet sie, sobald kein Dialog offen ist
+        und kein Druck läuft."""
+        self._warteschlange.extend(pfade)
+        QTimer.singleShot(0, self, self._arbeite_ab)
+
+    def _arbeite_ab(self):
+        if not self._warteschlange:
+            return
+        if self._beschaeftigt or QApplication.activeModalWidget():
+            QTimer.singleShot(200, self, self._arbeite_ab)
+            return
+        self._beschaeftigt = True
+        try:
+            while self._warteschlange:
+                self.oeffne(self._warteschlange.pop(0))
+        finally:
+            self._beschaeftigt = False
 
     def oeffne(self, pfad):
         pfad = Path(os.path.abspath(pfad))
@@ -301,14 +323,25 @@ class Hauptfenster(QMainWindow):
     def _gezogene_dateien(ereignis):
         return [u.toLocalFile() for u in ereignis.mimeData().urls() if u.isLocalFile()]
 
+    def _nimm_als_kopie(self, ereignis):
+        """Nie „Verschieben“ bestätigen: Der Explorer würde das Original danach löschen."""
+        if (not self._gezogene_dateien(ereignis)
+                or not ereignis.possibleActions() & Qt.DropAction.CopyAction):
+            ereignis.ignore()
+            return False
+        ereignis.setDropAction(Qt.DropAction.CopyAction)
+        ereignis.accept()
+        return True
+
     def dragEnterEvent(self, ereignis):
-        if self._gezogene_dateien(ereignis):
-            ereignis.acceptProposedAction()
+        self._nimm_als_kopie(ereignis)
+
+    def dragMoveEvent(self, ereignis):
+        self._nimm_als_kopie(ereignis)
 
     def dropEvent(self, ereignis):
-        pfade = self._gezogene_dateien(ereignis)
-        ereignis.acceptProposedAction()
-        self.oeffne_alle(pfade)
+        if self._nimm_als_kopie(ereignis):
+            self.oeffne_spaeter(self._gezogene_dateien(ereignis))
 
     # --- Links ---------------------------------------------------------------
 
@@ -322,6 +355,13 @@ class Hauptfenster(QMainWindow):
     # --- Drucken ---------------------------------------------------------------
 
     def drucke(self):
+        self._beschaeftigt = True  # der Reiter darf währenddessen nicht ersetzt werden
+        try:
+            self._drucke()
+        finally:
+            self._beschaeftigt = False
+
+    def _drucke(self):
         # erst hier laden, das hält den Programmstart kurz
         from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
 

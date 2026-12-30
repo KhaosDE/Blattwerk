@@ -67,13 +67,13 @@ def main(argumente=None):
 
     def von_anderem_start(weitere):
         fenster.nach_vorn()
-        fenster.oeffne_alle(weitere)
+        fenster.oeffne_spaeter(weitere)
 
     instanz.dateien.connect(von_anderem_start)
     fenster.show()
     if pfade:
         fenster.erste_seite_gezeigt.connect(gestartet)
-        QTimer.singleShot(0, fenster, lambda: fenster.oeffne_alle(pfade))
+        fenster.oeffne_spaeter(pfade)
     else:
         QTimer.singleShot(0, fenster, gestartet)
     return app.exec()

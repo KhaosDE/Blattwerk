@@ -1,6 +1,6 @@
 import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QWheelEvent
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDragMoveEvent, QDropEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -48,22 +48,58 @@ def test_geaenderte_datei_wird_neu_geladen(fenster, datei):
     assert fenster.aktuell().ansicht.seitenzahl() == 5
 
 
-def test_ziehen_ins_fenster(fenster, text_pdf):
+@pytest.mark.parametrize("taste", [Qt.KeyboardModifier.NoModifier,
+                                   Qt.KeyboardModifier.ShiftModifier])
+def test_ziehen_ins_fenster_verschiebt_nie(fenster, text_pdf, warte, taste):
     daten = QMimeData()
     daten.setUrls([QUrl.fromLocalFile(str(text_pdf))])
+    alle = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction | Qt.DropAction.LinkAction
+    links_unten = Qt.MouseButton.LeftButton
     for _ in range(2):  # leeres Fenster, danach über der Seitenansicht
         ziel = fenster.childAt(fenster.width() // 2, fenster.height() // 2)
         while not ziel.acceptDrops():
             ziel = ziel.parentWidget()
         assert ziel is fenster
-        rein = QDragEnterEvent(QPoint(50, 50), Qt.DropAction.CopyAction, daten,
-                               Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-        QApplication.sendEvent(fenster, rein)
-        assert rein.isAccepted()
-        QApplication.sendEvent(fenster, QDropEvent(
-            QPointF(50, 50), Qt.DropAction.CopyAction, daten,
-            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        for ereignis in (QDragEnterEvent(QPoint(50, 50), alle, daten, links_unten, taste),
+                         QDragMoveEvent(QPoint(50, 50), alle, daten, links_unten, taste),
+                         QDropEvent(QPointF(50, 50), alle, daten, links_unten, taste)):
+            QApplication.sendEvent(fenster, ereignis)
+            assert ereignis.isAccepted()
+            assert ereignis.dropAction() == Qt.DropAction.CopyAction
+        warte(lambda: fenster.aktuell() and not fenster._warteschlange)
         assert fenster.aktuell().pfad == text_pdf
+    nur_verschieben = QDropEvent(QPointF(50, 50), Qt.DropAction.MoveAction, daten,
+                                 links_unten, taste)
+    QApplication.sendEvent(fenster, nur_verschieben)
+    assert not nur_verschieben.isAccepted()
+
+
+def test_datei_von_aussen_wartet_auf_offene_abfrage(fenster, datei, warte):
+    """Zweiter Doppelklick, während die Kennwortabfrage noch offen ist."""
+    pfad = datei("geheim.pdf", pdfs.text(kennwort="x"))
+    fragen = []
+
+    def frage(name, falsch):
+        fragen.append(name)
+        fenster.oeffne_spaeter([str(pfad)])
+        QTest.qWait(300)
+        return "x"
+
+    fenster.frage_kennwort = frage
+    fenster.oeffne_spaeter([str(pfad)])
+    warte(lambda: fenster.reiter.count() and not fenster._warteschlange)
+    QTest.qWait(300)
+    assert len(fragen) == 1 and fenster.reiter.count() == 1
+
+
+@pytest.mark.parametrize("eingabe, zoom", [("12", 0.12), ("20", 0.2), ("110", 1.1)])
+def test_getippter_zoom(fenster, text_pdf, eingabe, zoom):
+    fenster.oeffne(text_pdf)
+    feld = fenster.zoomfeld.lineEdit()
+    feld.selectAll()
+    QTest.keyClicks(feld, eingabe)
+    QTest.keyClick(feld, Qt.Key.Key_Return)
+    assert fenster.aktuell().ansicht.zoom == pytest.approx(zoom)
 
 
 def test_kennwort_wird_erfragt_und_nie_gespeichert(fenster, datei, einstellungen, tmp_path):
