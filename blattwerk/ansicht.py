@@ -3,14 +3,16 @@
 QPdfView aus Qt reicht nicht: Es zeigt keine Anmerkungen und öffnet Weblinks ohne Rückfrage.
 """
 
+import math
 import time
 from collections import OrderedDict
+from html import escape
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtPdf import (QPdfDocumentRenderOptions, QPdfLinkModel, QPdfPageRenderer,
                            QPdfSearchModel)
-from PySide6.QtWidgets import QAbstractScrollArea
+from PySide6.QtWidgets import QAbstractScrollArea, QMenu
 
 PUNKT = 96 / 72  # Bildpunkte je PDF-Punkt bei 100 %
 RAND = 12
@@ -40,6 +42,12 @@ class Seitenansicht(QAbstractScrollArea):
     suche_geaendert = Signal()
     weblink = Signal(str)
     erste_seite_gezeigt = Signal()
+    text_markiert = Signal(int, list)  # Seite, Rechtecke in Punkten der Anzeige
+    kein_text = Signal()
+    ort_gewaehlt = Signal(int, QPointF)
+    werkzeug_beendet = Signal()
+    anmerkung_loeschen = Signal(int, object)
+    anmerkung_bearbeiten = Signal(int, object)
 
     def __init__(self, dokument, parent=None):
         super().__init__(parent)
@@ -54,6 +62,12 @@ class Seitenansicht(QAbstractScrollArea):
         self._laufend = {}
         self._gezeigt = False
         self._druckpunkt = None
+        self.hole_anmerkungen = lambda nr: []  # je Seite: Kennung, Rechtecke, Text, änderbar
+        self._anmerkungen = {}
+        self.gewaehlt = None  # Seite und Kennung der angeklickten Anmerkung
+        self.werkzeug = None
+        self._textbereiche = {}
+        self._auswahl = None  # Seite, Startpunkt, Rechtecke
 
         self._zeichner = QPdfPageRenderer(self)
         self._zeichner.setRenderMode(QPdfPageRenderer.RenderMode.MultiThreaded)
@@ -86,19 +100,30 @@ class Seitenansicht(QAbstractScrollArea):
         self._suche = QPdfSearchModel(self)
         self._suche.setDocument(self.dokument)
 
-    def setze_dokument(self, dokument, seite):
-        """Zeigt nach einer Änderung den neuen Stand; Zoom und Suchtext bleiben."""
+    def setze_dokument(self, dokument, seite, herkunft):
+        """Zeigt nach einer Änderung den neuen Stand; Zoom und Suchtext bleiben.
+        herkunft: je Seite ihr Platz im bisherigen Stand, oder None. Deren altes Bild steht
+        da, bis das neue fertig ist, sonst flackert die Ansicht."""
         text = self.suchtext()
+        groessen, alte_seite = self._groessen, self._seite
         self.dokument = dokument
         self._zeichner.setDocument(dokument)
         self._verbinde_modelle()
         self._groessen = [dokument.pagePointSize(i) for i in range(dokument.pageCount())]
-        self._bilder.clear()
-        self._belegt = 0
+        neue_plaetze = {alt: neu for neu, alt in enumerate(herkunft) if alt is not None}
+        bilder, self._bilder, self._belegt = self._bilder, OrderedDict(), 0
+        for kachel, bild in bilder.items():
+            if kachel[0] in neue_plaetze and len(kachel) == 4:
+                self._bilder[(neue_plaetze[kachel[0]], *kachel[1:], "alt")] = bild
+                self._belegt += bild.sizeInBytes()
         self._laufend.clear()
+        self._anmerkungen.clear()
+        self._textbereiche.clear()
+        self.gewaehlt = self._auswahl = None
         self._seite = min(self._seite, self.seitenzahl() - 1)
         self._anordnen()
-        self.gehe_zu(seite)
+        if seite != alte_seite or groessen != self._groessen:
+            self.gehe_zu(seite)
         self.suche(text, springe=False)
 
     # --- Anordnung ---------------------------------------------------------
@@ -267,6 +292,8 @@ class Seitenansicht(QAbstractScrollArea):
             return
         self._bilder[kachel] = bild
         self._belegt += bild.sizeInBytes()
+        for altes in [k for k in self._bilder if k[0] == kachel[0] and len(k) == 5]:
+            self._belegt -= self._bilder.pop(altes).sizeInBytes()
         while self._belegt > SPEICHER_GRENZE and len(self._bilder) > 4:
             _, altes = self._bilder.popitem(last=False)
             self._belegt -= altes.sizeInBytes()
@@ -297,6 +324,7 @@ class Seitenansicht(QAbstractScrollArea):
                 else:
                     self._male_bild(maler, lage, kachel, bild)
             self._male_treffer(maler, nr, lage)
+            self._male_auswahl(maler, nr, lage)
         maler.end()
         if fertig and not self._gezeigt:
             self._gezeigt = True
@@ -306,7 +334,7 @@ class Seitenansicht(QAbstractScrollArea):
 
     @staticmethod
     def _male_bild(maler, lage, kachel, bild):
-        _, breite, hoehe, teil = kachel
+        _, breite, hoehe, teil = kachel[:4]
         if teil is None:
             maler.drawImage(QRectF(lage), bild)
             return
@@ -326,6 +354,106 @@ class Seitenansicht(QAbstractScrollArea):
                 maler.drawRect(QRectF(lage.left() + r.x() * faktor, lage.top() + r.y() * faktor,
                                       r.width() * faktor, r.height() * faktor))
         maler.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
+    def _male_auswahl(self, maler, nr, lage):
+        faktor = PUNKT * self.zoom
+
+        def im_fenster(r):
+            return QRectF(lage.left() + r.x() * faktor, lage.top() + r.y() * faktor,
+                          r.width() * faktor, r.height() * faktor)
+
+        if self._auswahl and self._auswahl[0] == nr:
+            maler.setPen(Qt.PenStyle.NoPen)
+            maler.setBrush(QColor(255, 237, 89))
+            maler.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            for r in self._auswahl[2]:
+                maler.drawRect(im_fenster(r))
+            maler.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        if self.gewaehlt and self.gewaehlt[0] == nr:
+            maler.setPen(QPen(QColor(0, 103, 192), 2))
+            maler.setBrush(Qt.BrushStyle.NoBrush)
+            for kennung, rechtecke, _, _ in self._anmerkungen_auf(nr):
+                if kennung == self.gewaehlt[1]:
+                    for r in rechtecke:
+                        maler.drawRect(im_fenster(r).adjusted(-2, -2, 2, 2))
+
+    # --- Anmerkungen ---------------------------------------------------------
+
+    def setze_werkzeug(self, werkzeug):
+        """„markieren“, „ort“ (nächster Klick wählt eine Stelle) oder None."""
+        self.werkzeug = werkzeug
+        self._auswahl = None
+        self.waehle_anmerkung(None)
+        self._zeige_zeiger(None)
+
+    def waehle_anmerkung(self, gewaehlt):
+        self.gewaehlt = gewaehlt
+        self.viewport().update()
+
+    def _anmerkungen_auf(self, nr):
+        if nr not in self._anmerkungen:
+            self._anmerkungen[nr] = self.hole_anmerkungen(nr)
+        return self._anmerkungen[nr]
+
+    def _stelle(self, punkt):
+        """Seite und Punkt darauf (in Punkten der Anzeige) oder None."""
+        for nr in self._sichtbare_seiten():
+            lage = self.seitenrechteck(nr)
+            if lage.contains(punkt.toPoint()):
+                return nr, self._auf_seite(nr, punkt)
+        return None
+
+    def _auf_seite(self, nr, punkt):
+        ort = (punkt - QPointF(self.seitenrechteck(nr).topLeft())) / (PUNKT * self.zoom)
+        groesse = self._groessen[nr]
+        return QPointF(min(groesse.width(), max(0, ort.x())),
+                       min(groesse.height(), max(0, ort.y())))
+
+    def _anmerkung_bei(self, punkt):
+        """(Seite, Kennung), Text und Änderbarkeit der obersten Anmerkung unter der Maus."""
+        stelle = self._stelle(punkt)
+        if stelle:
+            for kennung, rechtecke, text, aenderbar in reversed(self._anmerkungen_auf(stelle[0])):
+                if any(r.adjusted(-2, -2, 2, 2).contains(stelle[1]) for r in rechtecke):
+                    return (stelle[0], kennung), text, aenderbar
+        return None
+
+    def _textauswahl(self, nr, von, bis):
+        """Rechtecke des Textes zwischen zwei Punkten. Qt verlangt Punkte genau auf einem
+        Buchstaben; deshalb rücken sie auf die nächste Textstelle."""
+        if nr not in self._textbereiche:
+            self._textbereiche[nr] = [b.boundingRect()
+                                      for b in self.dokument.getAllText(nr).bounds()]
+        zug = QRectF(von, bis).normalized().adjusted(-4, -4, 4, 4)
+        if not any(b.intersects(zug) for b in self._textbereiche[nr]):
+            return []
+
+        def auf_text(punkt):
+            def naechster(b):
+                rand_x, rand_y = min(1, b.width() / 4), min(1, b.height() / 4)
+                return QPointF(min(b.right() - rand_x, max(b.left() + rand_x, punkt.x())),
+                               min(b.bottom() - rand_y, max(b.top() + rand_y, punkt.y())))
+            return min(map(naechster, self._textbereiche[nr]),
+                       key=lambda p: math.hypot(p.x() - punkt.x(), p.y() - punkt.y()))
+
+        auswahl = self.dokument.getSelection(nr, auf_text(von), auf_text(bis))
+        return [b.boundingRect() for b in auswahl.bounds()] if auswahl.isValid() else []
+
+    def _zeige_zeiger(self, punkt):
+        zeiger, hinweis = Qt.CursorShape.ArrowCursor, ""
+        if self.werkzeug:
+            zeiger = (Qt.CursorShape.IBeamCursor if self.werkzeug == "markieren"
+                      else Qt.CursorShape.CrossCursor)
+        elif punkt is not None:
+            link = self._link_bei(punkt)
+            if link:
+                zeiger, hinweis = Qt.CursorShape.PointingHandCursor, link.url().toString()
+            elif fund := self._anmerkung_bei(punkt):
+                zeiger = Qt.CursorShape.PointingHandCursor
+                # als reiner Text, sonst deutet Qt fremde Inhalte als HTML
+                hinweis = f"<p style='white-space:pre-wrap'>{escape(fund[1])}</p>" * bool(fund[1])
+        self.viewport().setCursor(zeiger)
+        self.viewport().setToolTip(hinweis)
 
     # --- Suche -------------------------------------------------------------
 
@@ -389,26 +517,74 @@ class Seitenansicht(QAbstractScrollArea):
         return None
 
     def mousePressEvent(self, ereignis):
+        if ereignis.button() != Qt.MouseButton.LeftButton:
+            return
         self._druckpunkt = ereignis.position()
+        if self.werkzeug == "markieren" and (stelle := self._stelle(self._druckpunkt)):
+            self._auswahl = (*stelle, [])
 
     def mouseMoveEvent(self, ereignis):
-        link = self._link_bei(ereignis.position())
-        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if link
-                                  else Qt.CursorShape.ArrowCursor)
-        self.viewport().setToolTip(link.url().toString() if link else "")
+        if self._auswahl:
+            nr, von, _ = self._auswahl
+            self._auswahl = nr, von, self._textauswahl(
+                nr, von, self._auf_seite(nr, ereignis.position()))
+            self.viewport().update()
+        else:
+            self._zeige_zeiger(ereignis.position())
 
     def mouseReleaseEvent(self, ereignis):
+        if ereignis.button() != Qt.MouseButton.LeftButton:
+            return
         start, self._druckpunkt = self._druckpunkt, None
-        if (ereignis.button() != Qt.MouseButton.LeftButton or start is None
+        if self._auswahl:
+            (nr, von, _), self._auswahl = self._auswahl, None
+            self.viewport().update()
+            if (ereignis.position() - start).manhattanLength() > 6:
+                rechtecke = self._textauswahl(nr, von, self._auf_seite(nr, ereignis.position()))
+                if rechtecke:
+                    self.text_markiert.emit(nr, rechtecke)
+                else:
+                    self.kein_text.emit()
+            return
+        if (start is None
                 or (ereignis.position() - start).manhattanLength() > 6):
+            return
+        if self.werkzeug == "ort":
+            if stelle := self._stelle(ereignis.position()):
+                self.ort_gewaehlt.emit(*stelle)
+            return
+        if self.werkzeug:
             return
         link = self._link_bei(ereignis.position())
         if link is None:
+            fund = self._anmerkung_bei(ereignis.position())
+            self.waehle_anmerkung(fund[0] if fund else None)
             return
         if not link.url().isEmpty():
             self.weblink.emit(link.url().toString())
         elif 0 <= link.page() < self.seitenzahl():
             self.gehe_zu(link.page())
+
+    def mouseDoubleClickEvent(self, ereignis):
+        fund = None if self.werkzeug else self._anmerkung_bei(ereignis.position())
+        if fund and fund[2] and ereignis.button() == Qt.MouseButton.LeftButton:
+            self.anmerkung_bearbeiten.emit(*fund[0])
+        else:
+            super().mouseDoubleClickEvent(ereignis)
+
+    def contextMenuEvent(self, ereignis):
+        fund = self._anmerkung_bei(QPointF(ereignis.pos()))
+        if fund is None:
+            return
+        self.waehle_anmerkung(fund[0])
+        menue = QMenu(self)
+        if fund[2]:
+            menue.addAction("Bearbeiten …").triggered.connect(
+                lambda *_: self.anmerkung_bearbeiten.emit(*fund[0]))
+        menue.addAction("Anmerkung löschen").triggered.connect(
+            lambda *_: self.anmerkung_loeschen.emit(*fund[0]))
+        menue.exec(ereignis.globalPos())
+        menue.deleteLater()
 
     def wheelEvent(self, ereignis):
         if ereignis.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -421,7 +597,12 @@ class Seitenansicht(QAbstractScrollArea):
     def keyPressEvent(self, ereignis):
         taste = ereignis.key()
         leiste = self.verticalScrollBar()
-        if taste == Qt.Key.Key_Home:
+        if taste == Qt.Key.Key_Delete and self.gewaehlt:
+            self.anmerkung_loeschen.emit(*self.gewaehlt)
+        elif taste == Qt.Key.Key_Escape and (self.werkzeug or self.gewaehlt):
+            self.setze_werkzeug(None)
+            self.werkzeug_beendet.emit()
+        elif taste == Qt.Key.Key_Home:
             self.gehe_zu(0)
         elif taste == Qt.Key.Key_End:
             leiste.setValue(leiste.maximum())

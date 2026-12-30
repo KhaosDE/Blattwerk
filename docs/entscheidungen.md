@@ -47,6 +47,16 @@ Blattwerk ist ein eigenes PDF-Programm für Windows 11. Es ersetzt ein gekauftes
 - Beim Einfügen bekommen gleichnamige Formularfelder eine Nummer, und Links der eingefügten Datei zeigen direkt auf ihre Seite statt auf einen Namen. Sonst würden Felder verschmelzen und Links ins falsche Dokument führen.
 - Beim Löschen von Seiten fällt die Vorlesestruktur (Tags für Vorleseprogramme) der ganzen Datei weg, weil sie Texte gelöschter Seiten enthält. Beim Umordnen entfallen eigene Seitennummern (`/PageLabels`).
 
+### Beim Bau von Schritt 3 festgelegt (30.12.2026)
+
+- pypdf reicht für Markierung, Notiz und freien Text. Geprüft in allen Drehungen und auf beschnittenen Seiten, gezeichnet von Qt PDF und zur Gegenprobe von Poppler.
+- Jede Anmerkung bringt ihr Aussehen mit (`/AP`), weil Qt PDF sie sonst nicht zeigt und andere Programme sie unterschiedlich zeichnen.
+- Anmerkungen stehen in der Seitenliste von Schritt 2. Rückgängig, Speichern und Sicherungskopie gelten damit ohne eigenen Weg.
+- Kein Verfassername in den Anmerkungen; gespeichert werden nur Text, Zeitpunkt und eine zufällige Kennung.
+- Freier Text nutzt die eingebaute Schrift Helvetica mit westeuropäischen Zeichen. Andere Zeichen (Emojis, polnische oder griechische Buchstaben) meldet Blattwerk; in Notizen gehen sie.
+- Kommentare anderer Programme lassen sich löschen, samt Sprechblase und Antworten (nach Rückfrage), aber nicht bearbeiten. Beim Bearbeiten eigener Notizen bleiben Antworten anderer erhalten. Gesperrte bleiben. Links, Formularfelder und Anhänge gelten nicht als Kommentare.
+- Eine Markierung reicht nur über eine Seite. Auf Scans ohne Text geht sie erst nach der Texterkennung (Schritt 5).
+
 ## Bekannte Hürden auf dem Ziel-PC
 
 - Smart App Control kann nicht signierte Programme blockieren; Zustand auf dem PC noch nicht abgelesen. Nicht zum Abschalten raten.

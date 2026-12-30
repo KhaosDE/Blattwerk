@@ -4,14 +4,6 @@ Nur offene Ideen. Gebaut wird nur, was auf `Status: bereit` steht; neue Einfäll
 
 Am 30.12.2026 hat Tobi alle fünf Schritte freigegeben. Reihenfolge: von oben nach unten, ein Schritt pro Sitzung. Der nächste Schritt beginnt erst, wenn der vorige in `main` ist. Die festen Regeln in `docs/entscheidungen.md` gelten für jede Idee.
 
-## Schritt 3: Markieren und Notizen
-Status: bereit
-
-- Text markieren, Notiz anheften, freien Text auf die Seite schreiben; alles wieder löschbar.
-- Zuerst an Testdateien prüfen, ob pypdf dafür reicht. Reicht es nicht: anhalten und Alternativen mit Lizenz nennen.
-
-Fertig, wenn: Tests die Anmerkungen in der gespeicherten Datei finden. Ob Microsoft Edge sie richtig zeigt, prüft Tobi.
-
 ## Schritt 4: Formulare und Unterschriftsbild
 Status: bereit
 

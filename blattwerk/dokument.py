@@ -26,6 +26,7 @@ class Quelle:
     daten: bytes
     kennwort: str = ""
     stand: tuple | None = None  # der Datei, kurz vor dem Lesen
+    seiten: list | None = None  # von pypdf gelesen, erst wenn Anmerkungen gebraucht werden
 
     def __repr__(self):
         return f"Quelle({len(self.daten)} Byte)"
